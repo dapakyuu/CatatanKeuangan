@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Catatan Keuangan</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/figtree.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="gaya.css">
+<script>
+  const t = localStorage.getItem('tema');
+  if (t) document.documentElement.dataset.tema = t;
+  document.documentElement.dataset.gerak = localStorage.getItem('gerak') ?? 'ya';
+</script>
+<script type="module" src="aplikasi.js"></script>
+</head>
+<body>
+<div class="kilau pembuka" id="pembuka" role="status">
+  <div class="inti" aria-hidden="true"><svg><use href="ikon.svg#bintang"/></svg><span class="orbit"><svg><use href="ikon.svg#bintang"/></svg><svg><use href="ikon.svg#bintang"/></svg><svg><use href="ikon.svg#bintang"/></svg></span></div>
+  <b>Catatan Keuangan</b>
+</div>
+<div class="latar" id="latar" aria-hidden="true">
+  <svg class="ombak" viewBox="0 0 1600 1000" preserveAspectRatio="none"><path class="sutra" d="M0 260C330 90 560 430 900 300S1370 60 1600 150V1000H0Z"/></svg>
+  <svg class="ombak" viewBox="0 0 1600 1000" preserveAspectRatio="none"><path class="sutra" d="M0 520C290 360 520 690 880 540S1350 270 1600 380V1000H0Z"/></svg>
+  <svg class="ombak" viewBox="0 0 1600 1000" preserveAspectRatio="none"><path class="sutra" d="M0 780C250 640 490 930 850 800S1330 570 1600 670V1000H0Z"/></svg>
+</div>
+
+<header class="bilah">
+  <strong>Catatan Keuangan</strong>
+  <span class="bilah-saldo" id="bilah-saldo"></span>
+  <button class="bilah-excel" id="bilah-excel" data-buka="excel"></button>
+  <button class="bilah-ikon" id="ganti-gerak"><svg fill="currentColor" aria-hidden="true"><use href="ikon.svg#bintang"/></svg></button>
+  <button class="bilah-ikon" id="ganti-tema" aria-label="Ganti tema terang atau gelap"></button>
+  <time id="jam"></time>
+</header>
+
+<main class="meja">
+  <div class="kosong-meja" id="kosong-meja" hidden></div>
+  <section class="jendela" id="jendela" aria-labelledby="judul-jendela">
+    <div class="kepala">
+      <div class="lampu">
+        <button class="lampu-merah" data-jendela="tutup" aria-label="Tutup jendela"><svg><use href="ikon.svg#x"/></svg></button>
+        <button class="lampu-hijau" data-jendela="penuh" aria-label="Penuhi layar"><svg><use href="ikon.svg#plus"/></svg></button>
+      </div>
+      <h1 id="judul-jendela"></h1>
+      <div class="bulan" id="bulan">
+        <button data-geser="-1" aria-label="Bulan sebelumnya"><svg><use href="ikon.svg#chevron-left"/></svg></button>
+        <button id="nama-bulan" title="Kembali Ke Bulan Ini"></button>
+        <button data-geser="1" aria-label="Bulan berikutnya"><svg><use href="ikon.svg#chevron-right"/></svg></button>
+      </div>
+      <div class="aksi" id="aksi"></div>
+    </div>
+    <div class="isi" id="isi" tabindex="-1"></div>
+    <div class="kilau memuat" id="memuat" hidden>
+      <div class="inti" aria-hidden="true"><svg><use href="ikon.svg#bintang"/></svg><span class="orbit"><svg><use href="ikon.svg#bintang"/></svg><svg><use href="ikon.svg#bintang"/></svg><svg><use href="ikon.svg#bintang"/></svg></span></div>
+      <div role="status"><b></b><span></span></div>
+      <div class="maju"><i></i></div>
+      <small></small>
+    </div>
+  </section>
+</main>
+
+<nav class="dock" aria-label="Menu utama" id="dock"></nav>
+<dialog id="lembar" aria-labelledby="judul-lembar"></dialog>
+<div class="kabar" id="kabar" role="status" popover="manual"></div>
+<div class="tip" id="tip" hidden></div>
+</body>
+</html>

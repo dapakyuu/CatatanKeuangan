@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Masuk, Catatan Keuangan</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/figtree.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="gaya.css">
+<script>
+  const t = localStorage.getItem('tema');
+  if (t) document.documentElement.dataset.tema = t;
+  document.documentElement.dataset.gerak = localStorage.getItem('gerak') ?? 'ya';
+</script>
+</head>
+<body>
+<main class="kilau pembuka">
+  <div class="inti" aria-hidden="true"><svg><use href="ikon.svg#bintang"/></svg><span class="orbit"><svg><use href="ikon.svg#bintang"/></svg><svg><use href="ikon.svg#bintang"/></svg><svg><use href="ikon.svg#bintang"/></svg></span></div>
+  <b>Catatan Keuangan</b>
+  <form class="masuk" id="masuk">
+    <input type="text" name="username" value="catatan-keuangan" autocomplete="username" hidden>
+    <label class="lapang"><span>Kata sandi</span><input type="password" name="sandi" autocomplete="current-password" required autofocus></label>
+    <p role="alert" hidden></p>
+    <button class="tombol">Masuk</button>
+  </form>
+</main>
+<script type="module">
+  const form = document.querySelector('#masuk');
+  const galat = form.querySelector('[role=alert]');
+  const tombol = form.querySelector('button');
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    tombol.disabled = true;
+    galat.hidden = true;
+    try {
+      const r = await fetch('/api/masuk', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sandi: form.elements.sandi.value }) });
+      if (r.ok) { location.replace('/'); return; }
+      galat.textContent = (await r.json()).pesan;
+    } catch { galat.textContent = 'Server tidak bisa dihubungi. Periksa koneksi internet, lalu coba lagi.'; }
+    galat.hidden = false;
+    tombol.disabled = false;
+    form.elements.sandi.select();
+  };
+</script>
+</body>
+</html>

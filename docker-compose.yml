@@ -1,0 +1,51 @@
+# Catatan Keuangan — https://keuangan.forensa.tech
+#
+# Di-deploy oleh GitHub Actions lewat Hostinger API (Docker Manager), sama seperti
+# Portofolio dan WinniCode. Source code diambil dari GitHub pada commit yang sedang
+# di-deploy (DEPLOY_COMMIT). HTTPS diurus Traefik yang sudah berjalan di VPS.
+#
+# SANDI_MASUK dan CADANGAN_TOKEN dikirim dari GitHub Secrets (lihat docs/DEPLOY.md).
+
+services:
+  keuangan:
+    build:
+      context: https://github.com/dapakyuu/CatatanKeuangan.git#${DEPLOY_COMMIT:-main}
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    # Beri waktu untuk mengirim cadangan terakhir sebelum versi baru menggantikannya.
+    stop_grace_period: 60s
+    expose:
+      - "4777"
+    environment:
+      DOMAIN: keuangan.forensa.tech
+      SANDI_MASUK: ${SANDI_MASUK:?SANDI_MASUK wajib diisi}
+      CADANGAN_REPO: ${CADANGAN_REPO:?CADANGAN_REPO wajib diisi}
+      CADANGAN_TOKEN: ${CADANGAN_TOKEN:?CADANGAN_TOKEN wajib diisi}
+    volumes:
+      # Database dan Excel. Tetap ada walau container dibuat ulang.
+      - keuangan-data:/data
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.services.keuangan.loadbalancer.server.port=4777"
+      # HTTPS
+      - "traefik.http.routers.keuangan.rule=Host(`keuangan.forensa.tech`)"
+      - "traefik.http.routers.keuangan.entrypoints=websecure"
+      - "traefik.http.routers.keuangan.service=keuangan"
+      - "traefik.http.routers.keuangan.tls=true"
+      - "traefik.http.routers.keuangan.tls.certresolver=letsencrypt"
+      # HTTP -> alihkan ke HTTPS
+      - "traefik.http.routers.keuangan-http.rule=Host(`keuangan.forensa.tech`)"
+      - "traefik.http.routers.keuangan-http.entrypoints=web"
+      - "traefik.http.routers.keuangan-http.service=keuangan"
+      - "traefik.http.routers.keuangan-http.middlewares=keuangan-https-redirect"
+      - "traefik.http.middlewares.keuangan-https-redirect.redirectscheme.scheme=https"
+      - "traefik.http.middlewares.keuangan-https-redirect.redirectscheme.permanent=true"
+    networks:
+      - keuangan-network
+
+volumes:
+  keuangan-data:
+
+networks:
+  keuangan-network:
+    driver: bridge

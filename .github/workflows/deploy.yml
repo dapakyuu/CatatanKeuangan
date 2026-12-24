@@ -1,0 +1,105 @@
+name: Build & Deploy ke VPS
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch: # bisa dijalankan manual dari tab Actions
+
+permissions:
+  contents: read
+
+# Jangan jalankan dua deploy bersamaan
+concurrency:
+  group: keuangan-production
+  cancel-in-progress: false
+
+jobs:
+  tes:
+    name: Tes
+    runs-on: ubuntu-latest
+    env:
+      ONNXRUNTIME_NODE_INSTALL: skip
+      ONNXRUNTIME_NODE_INSTALL_CUDA: skip
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+
+  build:
+    name: Build & uji image Docker
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Build image
+        run: docker build -t keuangan:ci .
+
+      - name: Jalankan container & cek halaman
+        run: |
+          docker run -d --name keuangan -p 4777:4777 -e SANDI_MASUK=sandi-khusus-ci keuangan:ci
+          for i in $(seq 1 30); do
+            curl -fsS -o /dev/null http://localhost:4777/masuk.html && break
+            sleep 1
+          done
+          # Tanpa kata sandi tidak ada data yang terbuka
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:4777/)" = "302"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:4777/api/awal)" = "401"
+          cookie=$(curl -fsS -D - -o /dev/null -H 'content-type: application/json' -d '{"sandi":"sandi-khusus-ci"}' http://localhost:4777/api/masuk | tr -d '\r' | sed -n 's/^[Ss]et-[Cc]ookie: \([^;]*\).*/\1/p')
+          curl -fsS -H "cookie: $cookie" http://localhost:4777/api/awal | grep -q '"dompet"'
+          # Pembaca tangkapan layar bisa dimuat di image ini
+          docker exec keuangan node -e "Promise.all([import('onnxruntime-node'), import('ppu-paddle-ocr')]).then(() => console.log('OCR OK'))"
+          echo "Container OK"
+
+      - name: Tampilkan log jika gagal
+        if: failure()
+        run: docker logs keuangan || true
+
+  deploy:
+    name: Deploy ke VPS Hostinger
+    needs: [tes, build]
+    # Hanya deploy saat push ke main atau dijalankan manual (bukan saat pull request)
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Cek secret & variable sudah diisi
+        id: check
+        env:
+          HOSTINGER_API_KEY: ${{ secrets.HOSTINGER_API_KEY }}
+          HOSTINGER_VM_ID: ${{ vars.HOSTINGER_VM_ID }}
+          SANDI_MASUK: ${{ secrets.SANDI_MASUK }}
+          CADANGAN_REPO: ${{ vars.CADANGAN_REPO }}
+          CADANGAN_TOKEN: ${{ secrets.CADANGAN_TOKEN }}
+        run: |
+          missing=""
+          for n in HOSTINGER_API_KEY HOSTINGER_VM_ID SANDI_MASUK CADANGAN_REPO CADANGAN_TOKEN; do
+            [ -n "${!n}" ] || missing="$missing $n"
+          done
+          if [ -n "$missing" ]; then
+            echo "::warning::Belum diisi:$missing. Deploy dilewati. Lihat docs/DEPLOY.md."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Deploy lewat Hostinger API (Docker Manager)
+        if: steps.check.outputs.ready == 'true'
+        uses: hostinger/deploy-on-vps@v2
+        with:
+          api-key: ${{ secrets.HOSTINGER_API_KEY }}
+          virtual-machine: ${{ vars.HOSTINGER_VM_ID }}
+          project-name: keuangan
+          docker-compose-path: docker-compose.yml
+          environment-variables: |
+            DEPLOY_COMMIT=${{ github.sha }}
+            SANDI_MASUK=${{ secrets.SANDI_MASUK }}
+            CADANGAN_REPO=${{ vars.CADANGAN_REPO }}
+            CADANGAN_TOKEN=${{ secrets.CADANGAN_TOKEN }}

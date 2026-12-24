@@ -1,0 +1,22 @@
+{
+  "name": "catatan-keuangan",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Catatan keuangan pribadi lokal dengan SQLite dan Excel yang selalu diperbarui",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning server.js",
+    "ekspor": "node --disable-warning=ExperimentalWarning src/ekspor.js",
+    "test": "node --disable-warning=ExperimentalWarning test/aplikasi.test.js && node --disable-warning=ExperimentalWarning test/impor.test.js && node --disable-warning=ExperimentalWarning test/web.test.js"
+  },
+  "dependencies": {
+    "exceljs": "^4.4.0",
+    "express": "^5.3.0",
+    "onnxruntime-node": "^1.31.1",
+    "pdfjs-dist": "^6.5.438",
+    "ppu-paddle-ocr": "^6.12.0"
+  }
+}

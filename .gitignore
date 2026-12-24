@@ -1,0 +1,14 @@
+node_modules/
+.env*
+
+# Data pribadi: jangan pernah masuk ke repo ini
+data/
+contoh_estatement/
+*.db
+*.db-*
+*.csv
+/*.png
+/*.jpg
+/*.jpeg
+*.xlsx
+*.pdf
