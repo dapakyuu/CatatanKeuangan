@@ -1,6 +1,6 @@
 # Deploy ke VPS Hostinger
 
-Target: aplikasi bisa dibuka di **https://keuangan.forensa.tech** dengan kata sandi, setiap `git push` ke `main` otomatis memperbarui VPS, dan datanya selalu tersalin ke repo GitHub **privat**.
+Target: aplikasi bisa dibuka di **https://catatankeuangan.forensa.tech** dengan kata sandi, setiap `git push` ke `main` otomatis memperbarui VPS, dan datanya selalu tersalin ke repo GitHub **privat**.
 
 ```
 git push ──▶ GitHub Actions (tes, build) ──Hostinger API──▶ Docker di VPS ──▶ Traefik (HTTPS)
@@ -29,7 +29,7 @@ Catat tanggal kedaluwarsanya. Setelah lewat, aplikasi tetap berjalan tetapi mena
 
 ## 3. Subdomain
 
-hPanel → **Domains** → **forensa.tech** → **DNS / Nameservers**, tambahkan record `A` dengan Name `keuangan` dan Points to IP yang sama dengan record `daffa`.
+hPanel → **Domains** → **forensa.tech** → **DNS / Nameservers**, tambahkan record `A` dengan Name `catatankeuangan` dan Points to IP yang sama dengan record `daffa`.
 
 ## 4. Secret dan variable
 

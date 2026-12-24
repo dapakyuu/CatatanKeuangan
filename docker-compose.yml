@@ -1,4 +1,4 @@
-# Catatan Keuangan — https://keuangan.forensa.tech
+# Catatan Keuangan — https://catatankeuangan.forensa.tech
 #
 # Di-deploy oleh GitHub Actions lewat Hostinger API (Docker Manager), sama seperti
 # Portofolio dan WinniCode. Source code diambil dari GitHub pada commit yang sedang
@@ -17,7 +17,7 @@ services:
     expose:
       - "4777"
     environment:
-      DOMAIN: keuangan.forensa.tech
+      DOMAIN: catatankeuangan.forensa.tech
       SANDI_MASUK: ${SANDI_MASUK:?SANDI_MASUK wajib diisi}
       CADANGAN_REPO: ${CADANGAN_REPO:?CADANGAN_REPO wajib diisi}
       CADANGAN_TOKEN: ${CADANGAN_TOKEN:?CADANGAN_TOKEN wajib diisi}
@@ -28,13 +28,13 @@ services:
       - "traefik.enable=true"
       - "traefik.http.services.keuangan.loadbalancer.server.port=4777"
       # HTTPS
-      - "traefik.http.routers.keuangan.rule=Host(`keuangan.forensa.tech`)"
+      - "traefik.http.routers.keuangan.rule=Host(`catatankeuangan.forensa.tech`)"
       - "traefik.http.routers.keuangan.entrypoints=websecure"
       - "traefik.http.routers.keuangan.service=keuangan"
       - "traefik.http.routers.keuangan.tls=true"
       - "traefik.http.routers.keuangan.tls.certresolver=letsencrypt"
       # HTTP -> alihkan ke HTTPS
-      - "traefik.http.routers.keuangan-http.rule=Host(`keuangan.forensa.tech`)"
+      - "traefik.http.routers.keuangan-http.rule=Host(`catatankeuangan.forensa.tech`)"
       - "traefik.http.routers.keuangan-http.entrypoints=web"
       - "traefik.http.routers.keuangan-http.service=keuangan"
       - "traefik.http.routers.keuangan-http.middlewares=keuangan-https-redirect"
