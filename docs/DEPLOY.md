@@ -38,7 +38,7 @@ Repo `CatatanKeuangan` → **Settings → Secrets and variables → Actions**.
 | Tab | Nama | Isi |
 |---|---|---|
 | Secrets | `HOSTINGER_API_KEY` | API key dari hPanel → Profile → API |
-| Secrets | `SANDI_MASUK` | Kata sandi untuk membuka aplikasi, minimal 12 karakter, tanpa tanda `$` |
+| Secrets | `SANDI_MASUK` | Kata sandi untuk membuka aplikasi, minimal 8 karakter, tanpa tanda `$` |
 | Secrets | `CADANGAN_TOKEN` | Token dari langkah 2 |
 | Variables | `HOSTINGER_VM_ID` | Sama dengan repo Portofolio |
 | Variables | `CADANGAN_REPO` | `dapakyuu/CatatanKeuangan-Data` |

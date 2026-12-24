@@ -17,7 +17,7 @@ const HOST = process.env.HOST || '127.0.0.1';
 const SANDI = process.env.SANDI_MASUK || '';
 const TUJUAN = process.env.CADANGAN_REPO && { repo: process.env.CADANGAN_REPO, token: process.env.CADANGAN_TOKEN };
 if (HOST !== '127.0.0.1' && !SANDI) throw new Error('SANDI_MASUK wajib diisi bila aplikasi dibuka ke jaringan.');
-if (SANDI && SANDI.length < 12) throw new Error('SANDI_MASUK minimal 12 karakter.');
+if (SANDI && SANDI.length < 8) throw new Error('SANDI_MASUK minimal 8 karakter.');
 
 function buka(target) {
   const perintah = { win32: 'explorer.exe', darwin: 'open' }[process.platform] ?? 'xdg-open';
