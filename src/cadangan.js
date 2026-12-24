@@ -6,6 +6,8 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 const FILE_DB = 'keuangan.db';
+// Tempat hasil `npm run ekspor` bila seluruh folder data yang diunggah.
+const FILE_EKSPOR = 'data/ekspor/keuangan.db';
 const FILE_EXCEL = 'Catatan Keuangan.xlsx';
 const tunggu = (ms) => new Promise((ok) => { setTimeout(ok, ms); });
 /** Tanda isi berkas menurut git, untuk tahu apakah isinya sama dengan yang ada di GitHub. */
@@ -26,7 +28,7 @@ function hubungkan({ repo, token, dasar = 'https://api.github.com' }) {
     if (r.ok) return mentah ? Buffer.from(await r.arrayBuffer()) : r.json();
     throw new Error({ 401: 'Token GitHub salah atau sudah kedaluwarsa.', 403: 'Token GitHub tidak punya izin menulis, atau batas pemakaiannya habis.', 404: 'Repo cadangan tidak ditemukan, atau token tidak punya akses ke sana.' }[r.status] ?? `GitHub menjawab ${r.status}.`);
   }
-  const alamat = (nama) => `/contents/${encodeURIComponent(nama)}`;
+  const alamat = (nama) => `/contents/${nama.split('/').map(encodeURIComponent).join('/')}`;
   return {
     async pastikanPrivat() {
       if ((await minta('GET', '')).private !== true) throw new Error('Repo cadangan harus privat. Data tidak dikirim.');
@@ -63,6 +65,37 @@ async function belumDipakai(file) {
   try { return !db.prepare('SELECT EXISTS (SELECT 1 FROM transaksi) OR EXISTS (SELECT 1 FROM mutasi) AS ada').get().ada; } finally { db.close(); }
 }
 
+/** Pakai database yang baru diunduh. Yang digantikan disisihkan, bukan dihapus. */
+async function tukar(file, akhir) {
+  for (const akhiran of ['-wal', '-shm', '']) await fs.rename(file + akhiran, `${file}.${akhir}${akhiran}`).catch((e) => { if (e.code !== 'ENOENT') throw e; });
+  await fs.rename(`${file}.unduhan`, file);
+}
+
+/** Simpan unduhan di samping database, setelah dipastikan bisa dibuka. */
+async function simpanUnduhan(isi, file, nama) {
+  const baru = `${file}.unduhan`;
+  await fs.writeFile(baru, isi);
+  try {
+    const db = new DatabaseSync(baru);
+    try {
+      if (db.prepare('PRAGMA quick_check').get().quick_check !== 'ok') throw new Error('rusak');
+      db.prepare('SELECT (SELECT COUNT(*) FROM transaksi) + (SELECT COUNT(*) FROM mutasi)').get();
+    } finally { db.close(); }
+  } catch {
+    await fs.rm(baru, { force: true });
+    throw new Error(`${nama} di repo cadangan bukan database yang sah.`);
+  }
+}
+
+/** Isi semua tabel kecuali kata sandi PDF, untuk membandingkan dua database. */
+function seluruhIsi(file) {
+  const db = new DatabaseSync(file);
+  try {
+    const tabel = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all().map((t) => t.name);
+    return JSON.stringify(tabel.map((t) => [t, db.prepare(`SELECT * FROM "${t}"`).all().map((b) => JSON.stringify(b)).filter((b) => t !== 'setelan' || JSON.parse(b).kunci !== 'sandi_pdf').sort()]));
+  } finally { db.close(); }
+}
+
 /** Ambil database dari GitHub, untuk server yang belum punya transaksi. Gagal terhubung = berhenti, supaya cadangan tidak tertimpa database kosong. */
 export async function pulihkan(tujuan, file) {
   if (!await belumDipakai(file)) return false;
@@ -73,13 +106,43 @@ export async function pulihkan(tujuan, file) {
   if (!sha || (await catatan.baca()).includes(sha)) return false;
   const isi = await github.unduh(FILE_DB);
   if (!isi) return false;
-  if (isi.subarray(0, 15).toString() !== 'SQLite format 3') throw new Error('keuangan.db di repo cadangan bukan database yang sah.');
-  await fs.writeFile(`${file}.unduhan`, isi);
-  // Database kosong yang digantikan disisihkan, bukan dihapus.
-  for (const akhiran of ['-wal', '-shm', '']) await fs.rename(file + akhiran, `${file}.kosong${akhiran}`).catch((e) => { if (e.code !== 'ENOENT') throw e; });
-  await fs.rename(`${file}.unduhan`, file);
+  await simpanUnduhan(isi, file, FILE_DB);
+  await tukar(file, 'kosong');
   await catatan.tulis([shaGit(isi)]);
   return true;
+}
+
+/**
+ * Pakai hasil ekspor yang diunggah bersama foldernya. Server kosong memakainya sekali untuk setiap unggahan.
+ * Server yang sudah berisi hanya digantikan bila isinya persis salinan bertanda `ganti`, jadi perubahan sesudahnya tidak pernah tertimpa.
+ */
+export async function pakaiEkspor(tujuan, file, ganti) {
+  const kosong = await belumDipakai(file);
+  if (!kosong && !ganti) return false;
+  try {
+    const github = hubungkan(tujuan);
+    await github.pastikanPrivat();
+    const sha = await github.sha(FILE_EKSPOR);
+    const penanda = path.join(path.dirname(file), 'ekspor-diperiksa.txt');
+    if (!sha) return false;
+    if (kosong) {
+      if (await fs.readFile(penanda, 'utf8').catch(() => '') === sha) return false;
+    } else {
+      if (await github.sha(FILE_DB) !== ganti) return false;
+      await simpanUnduhan(await github.unduh(FILE_DB), file, FILE_DB);
+      const sama = seluruhIsi(file) === seluruhIsi(`${file}.unduhan`);
+      await fs.rm(`${file}.unduhan`);
+      if (!sama) { console.log('Hasil ekspor tidak dipakai: data server sudah berubah.'); return false; }
+    }
+    await simpanUnduhan(await github.unduh(FILE_EKSPOR), file, FILE_EKSPOR);
+    await tukar(file, 'sebelum-ekspor');
+    await fs.writeFile(penanda, sha);
+    return true;
+  } catch (e) {
+    if (kosong) throw e;
+    console.error('Hasil ekspor di GitHub tidak bisa dipakai:', e.message);
+    return false;
+  }
 }
 
 export function buatCadangan(db, excel, tujuan, { jeda = 5000, cobaLagi = 60000 } = {}) {

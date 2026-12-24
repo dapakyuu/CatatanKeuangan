@@ -19,6 +19,8 @@ services:
     environment:
       DOMAIN: catatankeuangan.forensa.tech
       SANDI_MASUK: ${SANDI_MASUK:?SANDI_MASUK wajib diisi}
+      # Tanda salinan keuangan.db yang boleh digantikan data/ekspor/keuangan.db dari repo data. Tidak berlaku lagi begitu datanya berubah.
+      GANTI_DENGAN_EKSPOR: 6a307a5c2f86d9924711afe2ec28a0166085b0bd
       CADANGAN_REPO: ${CADANGAN_REPO:?CADANGAN_REPO wajib diisi}
       CADANGAN_TOKEN: ${CADANGAN_TOKEN:?CADANGAN_TOKEN wajib diisi}
     volumes:

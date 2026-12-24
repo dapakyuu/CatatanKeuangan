@@ -9,7 +9,7 @@ import { bukaDb, daftarDompet } from '../src/db.js';
 import { buatSinkronExcel } from '../src/excel.js';
 import { buatApp } from '../src/app.js';
 import { buatGerbang } from '../src/gerbang.js';
-import { buatCadangan, pulihkan } from '../src/cadangan.js';
+import { buatCadangan, pakaiEkspor, potret, pulihkan } from '../src/cadangan.js';
 
 const folder = () => fs.mkdtempSync(path.join(os.tmpdir(), 'keuangan-web-'));
 const buang = (dir) => fs.rmSync(dir, { recursive: true, force: true });
@@ -143,6 +143,38 @@ test('data dicadangkan ke repo privat dan dipulihkan di server baru', async (t) 
   pulih.close();
   fs.rmSync(path.join(dir, 'server-baru', 'cadangan-github.json'));
   assert.equal(await pulihkan(tujuan, fileBaru), false);
+
+  // Ekspor yang terunggah bersama foldernya: server berisi digantikan hanya bila datanya persis salinan yang ditunjuk.
+  const shaGit = (b) => createHash('sha1').update(`blob ${b.length}\0`).update(b).digest('hex');
+  const denganDb = async (f, kerja) => { const d = bukaDb(f); try { return await kerja(d); } finally { d.close(); } };
+  const banyak = (f) => denganDb(f, (d) => d.prepare('SELECT COUNT(*) AS n FROM transaksi').get().n);
+  const catat = (f) => denganDb(f, (d) => d.prepare("INSERT INTO transaksi (tanggal, tipe, jumlah, dompet_id, kategori_id) VALUES ('2026-01-01', 'keluar', 2, 1, ?)").run(kat));
+  const foto = (f) => denganDb(f, (d) => potret(d, path.join(dir, 'sementara.db')));
+  const komputer = path.join(dir, 'komputer.db');
+  for (let i = 0; i < 3; i++) await catat(komputer);
+  isi.set('data/ekspor/keuangan.db', await foto(komputer));
+  const utama = isi.get('keuangan.db');
+  const salinan = await foto(fileBaru);
+  isi.set('keuangan.db', salinan);
+  assert.equal(await pakaiEkspor(tujuan, fileBaru), false);
+  assert.equal(await pakaiEkspor(tujuan, fileBaru, 'tanda-lain'), false);
+  await denganDb(fileBaru, (d) => d.exec("UPDATE transaksi SET catatan = 'diubah'"));
+  assert.equal(await pakaiEkspor(tujuan, fileBaru, shaGit(salinan)), false);
+  await denganDb(fileBaru, (d) => d.exec("UPDATE transaksi SET catatan = ''"));
+  assert.equal(await pakaiEkspor(tujuan, fileBaru, shaGit(salinan)), true);
+  assert.equal(await banyak(fileBaru), 3);
+  assert.equal(await banyak(`${fileBaru}.sebelum-ekspor`), 1);
+  // Setelah digantikan dan dicadangkan lagi, tandanya tidak berlaku.
+  assert.equal(await pakaiEkspor(tujuan, fileBaru, shaGit(salinan)), false);
+  isi.set('keuangan.db', utama);
+  const ketiga = path.join(dir, 'server-ketiga', 'keuangan.db');
+  fs.mkdirSync(path.dirname(ketiga));
+  const ekspor = isi.get('data/ekspor/keuangan.db');
+  isi.set('data/ekspor/keuangan.db', Buffer.from('bukan database'));
+  await assert.rejects(pakaiEkspor(tujuan, ketiga), /bukan database/);
+  isi.set('data/ekspor/keuangan.db', ekspor);
+  assert.equal(await pakaiEkspor(tujuan, ketiga), true);
+  assert.equal(await banyak(ketiga), 3);
 
   privat = false;
   const terakhir = kiriman;

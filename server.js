@@ -5,7 +5,7 @@ import { bukaDb } from './src/db.js';
 import { buatSinkronExcel } from './src/excel.js';
 import { buatApp } from './src/app.js';
 import { buatGerbang } from './src/gerbang.js';
-import { buatCadangan, pulihkan } from './src/cadangan.js';
+import { buatCadangan, pakaiEkspor, pulihkan } from './src/cadangan.js';
 
 const akar = import.meta.dirname;
 const DATA = path.resolve(process.env.DATA_DIR ?? path.join(akar, 'data'));
@@ -27,7 +27,10 @@ const bukaBrowser = () => process.argv.includes('--buka') && buka(alamat);
 
 fs.mkdirSync(DATA, { recursive: true });
 const FILE_DB = path.join(DATA, 'keuangan.db');
-if (TUJUAN && await pulihkan(TUJUAN, FILE_DB)) console.log('Database dipulihkan dari GitHub.');
+if (TUJUAN) {
+  if (await pulihkan(TUJUAN, FILE_DB)) console.log('Database dipulihkan dari GitHub.');
+  if (await pakaiEkspor(TUJUAN, FILE_DB, process.env.GANTI_DENGAN_EKSPOR)) console.log('Database diganti dengan hasil ekspor dari GitHub.');
+}
 const db = bukaDb(FILE_DB);
 const excel = buatSinkronExcel(db, FILE_EXCEL);
 const cadangan = TUJUAN ? buatCadangan(db, excel, TUJUAN) : null;

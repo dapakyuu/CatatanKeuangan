@@ -13,7 +13,7 @@ Repo kode ini publik, jadi data keuangan tidak pernah disimpan di sini.
 ## 1. Repo privat untuk data
 
 1. Buka https://github.com/new, beri nama `CatatanKeuangan-Data`, pilih **Private**, lalu **Create repository**.
-2. Bila sudah punya data di komputer, jalankan `npm run ekspor`, lalu unggah `data/ekspor/keuangan.db` ke repo itu (**Add file → Upload files**). Jangan mengunggah `data/keuangan.db` langsung: perubahan terakhir bisa belum ada di dalamnya, dan kata sandi PDF ikut terunggah.
+2. Bila sudah punya data di komputer, jalankan `npm run ekspor`, lalu unggah `data/ekspor/keuangan.db` ke repo itu (**Add file → Upload files**). Jangan mengunggah seluruh folder `data`. Bila terlanjur, server kosong tetap menemukan hasil ekspornya di `data/ekspor/`. Jangan mengunggah `data/keuangan.db` langsung: perubahan terakhir bisa belum ada di dalamnya, dan kata sandi PDF ikut terunggah.
 3. Lakukan **sebelum** deploy pertama. Bila terlanjur deploy, unggah lalu jalankan workflow lagi: server yang belum punya transaksi mengambil datanya dari sini setiap kali mulai.
 
 Aplikasi menolak mengirim data bila repo ini diubah menjadi publik.
