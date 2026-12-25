@@ -14,7 +14,7 @@ Butuh Node.js 22.13 atau lebih baru. Dari terminal: `npm install`, lalu `npm sta
 |---|---|
 | `data/keuangan.db` | Database SQLite. Sumber data utama, atau salinan kerja bila memakai Neon |
 | `data/Catatan Keuangan.xlsx` | Salinan Excel, diperbarui otomatis setiap ada perubahan |
-| `data/cadangan/` | Salinan database sebelum setiap impor, sepuluh yang terakhir |
+| `data/cadangan/` | Salinan database: awal setiap hari yang ada perubahannya, dan sebelum impor, pembatalan, atau pemulihan. Masing-masing sepuluh yang terakhir |
 
 - Excel ditulis ulang dari database, jadi ubah data lewat aplikasi, bukan di Excel.
 - Bila file sedang dibuka di Excel, pembaruan menunggu sampai file ditutup.
@@ -30,7 +30,7 @@ Halaman Impor membaca PDF, CSV, atau XLSX dari BCA, Mandiri, Jago, SeaBank, GoPa
 - Kata sandi PDF cukup diisi sekali. Kata sandi itu disimpan tanpa enkripsi di `data/keuangan.db` dan ikut ke `cadangan`.
 - Kantong "GoPay Tabungan" di Jago masuk ke dompet GoPay, jadi transaksi yang tertulis di e-statement GoPay dan Jago dihitung sekali.
 - Berkas yang sama boleh diimpor ulang; mutasi yang sudah ada dilewati.
-- Untuk membatalkan impor terakhir (tanpa Neon): tutup aplikasi, hapus `keuangan.db-wal` dan `keuangan.db-shm`, lalu ganti `keuangan.db` dengan salinan terbaru dari `cadangan`.
+- **Batalkan Impor Terakhir** di halaman Impor menghapus hasil impor itu saja. Untuk kembali lebih jauh, pakai **Pulihkan Dari Cadangan** di halaman Excel.
 
 ## Environment variable
 

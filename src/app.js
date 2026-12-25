@@ -1,10 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import express from 'express';
-import { daftarDompet, daftarKategori, daftarTransaksi } from './db.js';
+import { GagalBatal } from './batal.js';
+import { daftarCicilan, daftarDompet, daftarKategori, daftarTransaksi, kelengkapan, PINJAMAN } from './db.js';
 import { bacaStatement, GagalBaca, PENYEDIA } from './estatement.js';
 import { buatImpor } from './impor.js';
 import { GagalNeon } from './neon.js';
+import { GagalPulih } from './salinan.js';
 
 const WARNA = ['biru', 'oranye', 'aqua', 'kuning', 'magenta', 'hijau', 'ungu', 'merah'];
 const BATAS = 1e13;
@@ -15,7 +17,7 @@ class Salah extends Error {
 const pastikan = (syarat, pesan, kode) => { if (!syarat) throw new Salah(pesan, kode); };
 const teks = (v, maks) => (typeof v === 'string' ? v.trim().slice(0, maks) : '');
 
-export function buatApp({ db, excel, bukaPath, folderPublik, cadangkan = () => {}, web = null, cadangan = null, neon = null }) {
+export function buatApp({ db, excel, bukaPath, folderPublik, salinan = null, web = null, cadangan = null, neon = null }) {
   const app = express();
   app.disable('x-powered-by');
   // Di VPS ada satu perantara (Traefik) yang meneruskan alamat asli pengunjung.
@@ -46,13 +48,18 @@ export function buatApp({ db, excel, bukaPath, folderPublik, cadangkan = () => {
     if (/^\/(excel|impor\/(baca|kemajuan))(\/|$)/.test(req.path) && !(req.method === 'GET' && neon.status().pesan)) return next();
     if (req.method === 'GET') return neon.baca(() => { res.set('X-Versi', neon.versi()); next(); }).catch(next);
     // Catatan baru dan pratinjau tidak menimpa apa pun, jadi boleh dari halaman yang belum menampilkan data terbaru.
-    const baru = req.method === 'POST' && /^\/(transaksi|dompet|kategori|impor\/pratinjau)$/.test(req.path);
+    const baru = req.method === 'POST' && /^\/(transaksi|dompet|kategori|cicilan|impor\/pratinjau)$/.test(req.path);
     // Jawaban ditahan sampai perubahannya diterima Neon.
     const kirim = res.json.bind(res);
     neon.ubah(() => new Promise((selesai) => {
       res.json = (isi) => { selesai(isi); return res; };
       next();
     }), baru ? undefined : req.get('X-Versi') ?? '').then((isi) => { if (!baru) res.set('X-Versi', neon.versi()); kirim(isi); }, (e) => { res.json = kirim; next(e); });
+  });
+
+  app.use('/api', (req, res, next) => {
+    if (req.method !== 'GET' && !/^\/(excel|impor\/(baca|pratinjau))(\/|$)/.test(req.path)) salinan?.harian();
+    next();
   });
 
   const ada = (tabel, id) => db.prepare(`SELECT * FROM ${tabel} WHERE id = ?`).get(id);
@@ -64,18 +71,20 @@ export function buatApp({ db, excel, bukaPath, folderPublik, cadangkan = () => {
 
   const statusExcel = () => ({ ...excel.status, web: !!web, cadangan: cadangan?.status() ?? null, neon: neon?.status() ?? null });
   app.get('/api/awal', (req, res) => {
-    res.json({ dompet: daftarDompet(db), kategori: daftarKategori(db), excel: statusExcel() });
+    const lengkap = kelengkapan(db);
+    res.json({ dompet: daftarDompet(db).map((d) => ({ ...d, ...lengkap.get(d.id) })), kategori: daftarKategori(db), cicilan: daftarCicilan(db), excel: statusExcel() });
   });
 
   app.get('/api/transaksi', (req, res) => {
     const bulan = String(req.query.bulan ?? '');
+    if (bulan === 'semua') return res.json({ semua: daftarTransaksi(db) });
     pastikan(/^\d{4}-\d{2}$/.test(bulan), 'Bulan tidak valid.');
     const [t, b] = bulan.split('-').map(Number);
     const lalu = b === 1 ? `${t - 1}-12` : `${t}-${String(b - 1).padStart(2, '0')}`;
     const sebelumnya = db.prepare(`
-      SELECT COALESCE(SUM(CASE WHEN tipe='masuk' THEN jumlah END), 0) AS masuk,
-             COALESCE(SUM(CASE WHEN tipe='keluar' THEN jumlah END), 0) AS keluar
-      FROM transaksi WHERE substr(tanggal, 1, 7) = ?`).get(lalu);
+      SELECT COALESCE(SUM(CASE WHEN t.tipe='masuk' THEN jumlah END), 0) AS masuk,
+             COALESCE(SUM(CASE WHEN t.tipe='keluar' THEN jumlah END), 0) AS keluar
+      FROM transaksi t JOIN kategori k ON k.id = t.kategori_id WHERE substr(tanggal, 1, 7) = ? AND NOT ${PINJAMAN}`).get(lalu);
     res.json({ transaksi: daftarTransaksi(db, { bulan }), sebelumnya });
   });
 
@@ -115,7 +124,16 @@ export function buatApp({ db, excel, bukaPath, folderPublik, cadangkan = () => {
     pastikan(['masuk', 'keluar'].includes(b.tipe), 'Pilih jenis kategori.');
     pastikan(WARNA.includes(b.warna), 'Pilih warna.');
     pastikan(/^[a-z0-9-]{1,40}$/.test(b.ikon), 'Pilih ikon.');
-    return [nama, b.tipe, b.warna, b.ikon];
+    return [nama, b.tipe, b.warna, b.ikon, typeof b.pinjaman === 'boolean' ? Number(b.pinjaman) : null];
+  }
+
+  function bacaCicilan(b = {}) {
+    const nama = teks(b.nama, 40);
+    pastikan(nama, 'Isi nama cicilan.');
+    pastikan(Number.isSafeInteger(b.jumlah) && b.jumlah > 0 && b.jumlah <= BATAS, 'Isi jumlah lebih dari 0.');
+    pastikan(Number.isInteger(b.tanggal) && b.tanggal >= 1 && b.tanggal <= 31 && /^(19|20)\d{2}-(0[1-9]|1[0-2])$/.test(b.mulai), 'Tanggal jatuh tempo tidak valid.');
+    pastikan(!b.akhir || tanggalSah(b.akhir), 'Tanggal cicilan terakhir tidak valid.');
+    return [nama, b.jumlah, b.tanggal, b.mulai, b.akhir || null];
   }
 
   function sumberDaya(tabel, kolom, baca, periksaUbah = () => {}) {
@@ -143,8 +161,29 @@ export function buatApp({ db, excel, bukaPath, folderPublik, cadangkan = () => {
   }
   sumberDaya('transaksi', ['tanggal', 'tipe', 'jumlah', 'dompet_id', 'ke_dompet_id', 'kategori_id', 'catatan'], bacaTransaksi);
   sumberDaya('dompet', ['nama', 'jenis', 'warna', 'saldo_awal'], bacaDompet);
-  sumberDaya('kategori', ['nama', 'tipe', 'warna', 'ikon'], bacaKategori, (id, b) => {
+  sumberDaya('kategori', ['nama', 'tipe', 'warna', 'ikon', 'pinjaman'], bacaKategori, (id, b) => {
     pastikan(ada('kategori', id).tipe === b.tipe, 'Jenis kategori tidak bisa diubah. Buat kategori baru.');
+  });
+
+  sumberDaya('cicilan', ['nama', 'jumlah', 'tanggal', 'mulai', 'akhir'], bacaCicilan);
+
+  /** Batas pengeluaran per bulan: [[id kategori, jumlah atau null]]. */
+  app.put('/api/anggaran', (req, res) => {
+    const isi = req.body?.anggaran;
+    pastikan(Array.isArray(isi) && isi.every((x) => Array.isArray(x) && Number.isInteger(x[0]) && ada('kategori', x[0])?.tipe === 'keluar' && (x[1] === null || (Number.isSafeInteger(x[1]) && x[1] > 0 && x[1] <= BATAS))), 'Anggaran tidak valid.');
+    const ubah = db.prepare('UPDATE kategori SET anggaran = ? WHERE id = ?');
+    for (const [id, n] of isi) ubah.run(n, id);
+    res.json({ ok: true });
+  });
+
+  /* Pemulihan dari cadangan */
+  const denganSalinan = () => { pastikan(salinan, 'Cadangan tidak tersedia.', 404); return salinan; };
+  app.get('/api/pulih', async (req, res) => { res.json(await denganSalinan().daftar()); });
+  app.get('/api/pulih/periksa', async (req, res) => { res.json(await denganSalinan().periksa(req.query.id)); });
+  app.post('/api/pulih', async (req, res) => {
+    await denganSalinan().pulihkan(req.body?.id);
+    excel.minta();
+    res.json({ ok: true });
   });
 
   // Dompet yang kartunya tampil di Ringkasan; saldo dan Excel tidak terpengaruh.
@@ -162,7 +201,7 @@ export function buatApp({ db, excel, bukaPath, folderPublik, cadangkan = () => {
   const usang = () => fs.readdirSync(import.meta.dirname).some((f) => fs.statSync(path.join(import.meta.dirname, f)).mtimeMs > mulai);
   const kemajuan = new Map();
   app.get('/api/impor', (req, res) => {
-    res.json({ usang: usang(), menunggu: impor.menunggu(), riwayat: impor.riwayat(), tanpaDompet: impor.tanpaDompet(), penyedia: PENYEDIA.map(({ id, nama }) => ({ id, nama })) });
+    res.json({ usang: usang(), menunggu: impor.menunggu(), riwayat: impor.riwayat(), terakhir: impor.terakhir(), tanpaDompet: impor.tanpaDompet(), penyedia: PENYEDIA.map(({ id, nama }) => ({ id, nama })) });
   });
   app.get('/api/impor/kemajuan/:id', (req, res) => { res.json({ maju: kemajuan.get(req.params.id) ?? 0 }); });
   app.post('/api/impor/baca', express.raw({ type: 'application/octet-stream', limit: '30mb' }), async (req, res) => {
@@ -229,10 +268,16 @@ export function buatApp({ db, excel, bukaPath, folderPublik, cadangkan = () => {
   app.post('/api/impor/pratinjau', (req, res) => res.json(impor.pratinjau(...bacaImpor(req.body))));
   app.post('/api/impor', (req, res) => {
     const isi = bacaImpor(req.body);
-    cadangkan();
+    salinan?.buat('sebelum impor');
     const hasil = impor.simpan(...isi);
     excel.minta();
     res.status(201).json(hasil);
+  });
+  app.post('/api/impor/batal', (req, res) => {
+    salinan?.buat('sebelum batal');
+    impor.batalkan(req.body?.waktu);
+    excel.minta();
+    res.json({ ok: true });
   });
   app.post('/api/impor/menunggu/:id', (req, res) => {
     const id = idDari(req, 'mutasi');
@@ -258,6 +303,7 @@ export function buatApp({ db, excel, bukaPath, folderPublik, cadangkan = () => {
   app.use('/api', (req, res) => res.status(404).json({ pesan: 'Alamat tidak ditemukan.' }));
   app.use((e, req, res, next) => {
     if (e.pilihan) return res.status(400).json({ pesan: e.message });
+    if (e instanceof GagalBatal || e instanceof GagalPulih) return res.status(409).json({ pesan: e.message });
     if (e instanceof Salah) return res.status(e.kode).json({ pesan: e.message });
     if (e instanceof GagalNeon) return res.status(e.kode).json({ pesan: e.message, basi: e.kode === 409 });
     if (/UNIQUE constraint/.test(e.message)) return res.status(409).json({ pesan: 'Nama itu sudah dipakai. Pilih nama lain.' });

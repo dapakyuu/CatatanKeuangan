@@ -192,6 +192,12 @@ h1, h2, button, select, option, optgroup, legend, .lapang > span, .segmen, .pili
 .arus small { font-size: 14px; }
 .sorot :focus-visible { outline-color: #fff; }
 .bulat { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; background: #fff; color: #7b2fbe; }
+.terpisah { margin-top: 12px; text-align: left; font-size: 14px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.perhatian { grid-column: 1 / -1; list-style: none; padding: 0; display: grid; gap: 10px; }
+.perhatian li { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 12px 14px; border-radius: 16px; background: var(--isian); }
+.perhatian li > span:nth-child(2) { flex: 1 1 190px; min-width: 0; }
+.perhatian b, .perhatian .sub { display: block; }
+.perhatian .tombol { background: var(--jendela); }
 .harian, .utama-ringkas .hampa { margin-top: 30px; }
 .bagian-kepala { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
 
@@ -212,7 +218,7 @@ h1, h2, button, select, option, optgroup, legend, .lapang > span, .segmen, .pili
 .tumpuk .kartu-atas .kartu-saldo { font-size: 18px; white-space: nowrap; }
 
 .grafik { position: relative; height: 210px; --seri: var(--keluar); }
-.grafik.masuk { --seri: var(--masuk); }
+.grafik.masuk { --seri: var(--masuk); display: block; width: auto; }
 .grafik svg { width: 100%; height: 100%; overflow: visible; }
 .grafik text { fill: var(--tinta2); font-size: 13px; font-weight: 600; }
 .grafik text.hari-ini { fill: var(--tinta); font-weight: 800; }
@@ -235,6 +241,11 @@ h1, h2, button, select, option, optgroup, legend, .lapang > span, .segmen, .pili
 .porsi .ubin { grid-row: span 2; }
 .porsi .jalur { grid-column: 2 / 4; height: 8px; }
 .porsi .jalur i { display: block; height: 100%; min-width: 4px; background: var(--batang); background-size: var(--penuh) 100%; border-radius: 0 4px 4px 0; }
+.porsi .wadah { background: var(--isian); border-radius: 4px; overflow: hidden; }
+.porsi button:hover .wadah { background: var(--garis); }
+.porsi .wadah i { min-width: 0; }
+.porsi .wadah + span { grid-column: 2 / 4; font-size: 14px; }
+.porsi li:has(.wadah) .ubin { grid-row: span 3; }
 .ubin { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; }
 
 /* Daftar */
@@ -245,16 +256,19 @@ h1, h2, button, select, option, optgroup, legend, .lapang > span, .segmen, .pili
 .baris:hover { background: var(--isian); }
 .baris b { display: block; font-weight: 700; }
 .baris b, .baris .sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.baris .sub { display: block; font-size: 14px; }
+.baris .sub, .baris .alasan { display: block; font-size: 14px; }
 .rapat { margin: 0 -10px; }
 .hari { scroll-margin-top: 76px; }
 .hari + .hari { margin-top: 20px; }
+#daftar > .sub { margin-bottom: 14px; }
+#lanjut { margin-top: 20px; }
 .hari-kepala { display: flex; justify-content: space-between; gap: 12px; padding-bottom: 6px; border-bottom: 1px solid var(--garis); margin-bottom: 4px; }
 .hari-kepala h2 { font-size: 16px; }
 .saring { display: flex; gap: 10px; flex-wrap: wrap; padding: 26px 0 14px; margin: -26px 0 8px; position: sticky; top: -26px; background: var(--jendela); z-index: 2; }
 .saring label { position: relative; flex: 1 1 220px; }
 .saring label svg { position: absolute; left: 12px; top: 12px; color: var(--tinta2); }
-.saring input { padding-left: 38px; }
+.saring input[type=search] { padding-left: 38px; }
+.saring .centang label { flex: none; cursor: pointer; }
 .saring select { width: auto; flex: 0 1 auto; }
 
 input, select {
@@ -304,6 +318,8 @@ select option { background: var(--jendela); }
 .daftar-centang .centang { gap: 12px; min-height: 48px; font-size: 16px; border-bottom: 1px solid var(--garis); }
 .daftar-centang .centang:last-child { border-bottom: 0; }
 .daftar-centang .uang { margin-left: auto; }
+.daftar-centang input:not([type]) , .daftar-centang input[name] { width: 150px; height: auto; min-height: 40px; margin-left: auto; text-align: right; }
+.daftar-centang .ubin { width: 32px; height: 32px; border-radius: 10px; }
 .sandi { display: flex; gap: 8px; }
 .hasil { display: grid; gap: 14px; }
 .hasil-angka { display: flex; flex-wrap: wrap; gap: 14px 40px; padding: 20px 26px; }

@@ -3,10 +3,10 @@
 import pg from 'pg';
 
 // Urutan menambah baris; menghapusnya dari belakang.
-const KUNCI = { dompet: 'id', kategori: 'id', transaksi: 'id', impor: 'id', mutasi: 'id', setelan: 'kunci' };
-const TABEL = Object.keys(KUNCI);
+const KUNCI = { dompet: 'id', kategori: 'id', transaksi: 'id', impor: 'id', mutasi: 'id', setelan: 'kunci', cicilan: 'id' };
+export const TABEL = Object.keys(KUNCI);
 // Kata sandi PDF tetap di perangkat masing-masing.
-const syarat = (t) => (t === 'setelan' ? "WHERE kunci <> 'sandi_pdf'" : '');
+export const syarat = (t) => (t === 'setelan' ? "WHERE kunci <> 'sandi_pdf'" : '');
 const SEGAR = 1000;
 const JEDA_GAGAL = 30000; // setelah gagal, halaman langsung memakai salinan terakhir selama ini
 const BASI = 'Data baru saja diubah dari perangkat lain. Periksa data terbarunya, lalu coba lagi.';

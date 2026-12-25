@@ -33,7 +33,8 @@ function hubungkan({ repo, token, dasar = 'https://api.github.com' }) {
     async pastikanPrivat() {
       if ((await minta('GET', '')).private !== true) throw new Error('Repo cadangan harus privat. Data tidak dikirim.');
     },
-    unduh: (nama) => minta('GET', alamat(nama), { mentah: true }),
+    unduh: (nama, versi) => minta('GET', alamat(nama) + (versi ? `?ref=${versi}` : ''), { mentah: true }),
+    riwayat: (nama) => minta('GET', `/commits?per_page=30&path=${encodeURIComponent(nama)}`),
     sha: async (nama) => (await minta('GET', alamat(nama)))?.sha ?? null,
     kirim: (nama, isi, lama) => minta('PUT', alamat(nama), { badan: { message: `Perbarui ${nama}`, content: isi.toString('base64'), sha: lama ?? undefined } }),
   };
@@ -205,6 +206,9 @@ export function buatCadangan(db, excel, tujuan, { jeda = 5000, cobaLagi = 60000 
 
   return {
     status: () => ({ keadaan: pesan ? 'gagal' : versi() === terkirim ? 'aman' : 'menunggu', terakhir, pesan }),
+    /** Isi database pada commit-commit sebelumnya. */
+    riwayat: async () => (await github.riwayat(FILE_DB) ?? []).map((c) => ({ sha: c.sha, waktu: c.commit.committer.date })),
+    versi: (sha) => github.unduh(FILE_DB, sha),
     /** Kirim perubahan terakhir sebelum server dimatikan. */
     async berhenti() {
       mati = true;

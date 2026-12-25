@@ -40,6 +40,7 @@ Repo `CatatanKeuangan` → **Settings → Secrets and variables → Actions**.
 | Secrets | `HOSTINGER_API_KEY` | API key dari hPanel → Profile → API |
 | Secrets | `SANDI_MASUK` | Kata sandi untuk membuka aplikasi, minimal 8 karakter, tanpa tanda `$` |
 | Secrets | `CADANGAN_TOKEN` | Token dari langkah 2 |
+| Secrets | `DATABASE_URL` | Connection string Neon dari langkah 6 |
 | Variables | `HOSTINGER_VM_ID` | Sama dengan repo Portofolio |
 | Variables | `CADANGAN_REPO` | `dapakyuu/CatatanKeuangan-Data` |
 
@@ -49,7 +50,7 @@ Tab **Actions** → **Build & Deploy ke VPS** → **Run workflow**. Berikutnya c
 
 ## 6. Neon: satu database untuk komputer dan VPS
 
-Opsional. Tanpa langkah ini, data komputer dan VPS terpisah.
+Wajib untuk VPS. Tanpa secret `DATABASE_URL`, deploy dibatalkan dan versi yang sedang berjalan dibiarkan, supaya VPS tidak mencatat data terpisah.
 
 1. Daftar di https://console.neon.tech, buat project `catatan-keuangan` dengan region **Singapore**.
 2. Klik **Connect**, lalu salin connection string yang berawalan `postgresql://`. Isinya kata sandi, jadi jangan ditaruh di repo.
@@ -66,6 +67,11 @@ Saat pertama tersambung, data komputer diganti dengan isi Neon. Yang lama disimp
 - Tanpa internet, data terakhir tetap bisa dilihat tetapi tidak bisa diubah.
 - Kata sandi PDF tidak dikirim ke Neon, jadi diisi sekali di setiap perangkat.
 - Cadangan ke repo privat tetap berjalan dari VPS.
+
+## Salah hapus atau salah impor
+
+- **Salah impor:** halaman Impor → **Batalkan Impor Terakhir**. Catatan lain tidak ikut hilang.
+- **Lainnya:** halaman Excel → **Pulihkan Dari Cadangan**. Di web, daftarnya juga memuat riwayat dari repo privat. Hasilnya langsung berlaku di komputer dan VPS.
 
 ## Bila VPS habis
 

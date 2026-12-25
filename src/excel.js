@@ -62,15 +62,16 @@ export function susunBuku(db) {
 
   // Transaksi: A tanggal, B tipe, C kategori, D dompet, E ke dompet, F catatan, G masuk, H keluar, I transfer
   s.columns = [
-    ['Tanggal', 13], ['Tipe', 13], ['Kategori', 20], ['Dompet', 16], ['Ke Dompet', 16],
+    ['Tanggal', 13], ['Tipe', 16], ['Kategori', 20], ['Dompet', 16], ['Ke Dompet', 16],
     ['Catatan', 36], ['Masuk', 18], ['Keluar', 18], ['Transfer', 18],
   ].map(([header, width]) => ({ header, width, style: { font: { name: FONT } } }));
   s.getColumn(1).numFmt = 'dd/mm/yyyy';
   for (const k of [7, 8, 9]) s.getColumn(k).numFmt = RP;
   const namaTipe = { masuk: 'Pemasukan', keluar: 'Pengeluaran', transfer: 'Transfer' };
+  const namaPinjaman = { masuk: 'Pinjaman', keluar: 'Bayar Pinjaman' };
   for (const t of transaksi) {
     s.addRow([
-      tgl(t.tanggal), namaTipe[t.tipe], t.kategori, t.dompet, t.ke_dompet, t.catatan || null,
+      tgl(t.tanggal), (t.pinjaman ? namaPinjaman : namaTipe)[t.tipe], t.kategori, t.dompet, t.ke_dompet, t.catatan || null,
       t.tipe === 'masuk' ? t.jumlah : null,
       t.tipe === 'keluar' ? t.jumlah : null,
       t.tipe === 'transfer' ? t.jumlah : null,
@@ -83,25 +84,30 @@ export function susunBuku(db) {
   const syaratBulan = (n) => `Transaksi!$A:$A,">="&$A${n},Transaksi!$A:$A,"<"&EDATE($A${n},1)`;
 
   judul(r, 'Ringkasan Bulanan', ket);
-  r.columns = [{ width: 20 }, { width: 22 }, { width: 22 }, { width: 22 }];
-  r.getRow(4).values = ['Bulan', 'Pemasukan', 'Pengeluaran', 'Selisih'];
+  r.columns = [{ width: 20 }, ...Array(5).fill({ width: 22 })];
+  r.getRow(4).values = ['Bulan', 'Pemasukan', 'Pengeluaran', 'Selisih', 'Pinjaman', 'Bayar Pinjaman'];
+  // Pinjaman dan cicilannya di kolom sendiri, tidak ikut pemasukan dan pengeluaran.
+  const arus = (tipe, pinjaman, b = '') => jumlah((t) => t.tipe === tipe && !!t.pinjaman === pinjaman && t.tanggal.startsWith(b));
   kepala(r.getRow(4), 'FF6D3FE0');
   bulan.forEach((b, i) => {
     const n = 5 + i;
-    const masuk = jumlah((t) => t.tipe === 'masuk' && t.tanggal.startsWith(b));
-    const keluar = jumlah((t) => t.tipe === 'keluar' && t.tanggal.startsWith(b));
+    const masuk = arus('masuk', false, b);
+    const keluar = arus('keluar', false, b);
+    const rumus = (kolom, tipe) => `SUMIFS(Transaksi!$${kolom}:$${kolom},Transaksi!$B:$B,"${tipe}",${syaratBulan(n)})`;
     r.getRow(n).values = [
       tgl(`${b}-01`),
-      { formula: `SUMIFS(Transaksi!$G:$G,${syaratBulan(n)})`, result: masuk },
-      { formula: `SUMIFS(Transaksi!$H:$H,${syaratBulan(n)})`, result: keluar },
+      { formula: rumus('G', 'Pemasukan'), result: masuk },
+      { formula: rumus('H', 'Pengeluaran'), result: keluar },
       { formula: `B${n}-C${n}`, result: masuk - keluar },
+      { formula: rumus('G', 'Pinjaman'), result: arus('masuk', true, b) },
+      { formula: rumus('H', 'Bayar Pinjaman'), result: arus('keluar', true, b) },
     ];
   });
   if (bulan.length) {
     const n = 5 + bulan.length;
-    const m = jumlah((t) => t.tipe === 'masuk');
-    const k = jumlah((t) => t.tipe === 'keluar');
-    r.getRow(n).values = ['Total', ...[['B', m], ['C', k], ['D', m - k]].map(([kol, result]) => ({ formula: `SUM(${kol}5:${kol}${n - 1})`, result }))];
+    const m = arus('masuk', false);
+    const k = arus('keluar', false);
+    r.getRow(n).values = ['Total', ...[['B', m], ['C', k], ['D', m - k], ['E', arus('masuk', true)], ['F', arus('keluar', true)]].map(([kol, result]) => ({ formula: `SUM(${kol}5:${kol}${n - 1})`, result }))];
   }
 
   judul(p, 'Pengeluaran Per Kategori', 'Setiap baris satu bulan.');

@@ -5,6 +5,10 @@ import { PGlite } from '@electric-sql/pglite';
 import { bukaDb } from '../src/db.js';
 import { buatApp } from '../src/app.js';
 import { buatNeon } from '../src/neon.js';
+import { buatSalinan } from '../src/salinan.js';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
 test('komputer dan VPS memakai data yang sama lewat Neon', async (t) => {
   const pglite = new PGlite(); // Postgres sungguhan di memori
@@ -24,7 +28,9 @@ test('komputer dan VPS memakai data yang sama lewat Neon', async (t) => {
     const db = bukaDb(':memory:');
     let diganti = 0;
     const neon = buatNeon(db, kolam, { ...opsi, sebelumGanti() { diganti++; } });
-    const app = buatApp({ db, neon, excel: { status: { keadaan: 'terbaru' }, minta() {} }, bukaPath() {}, folderPublik: '.' });
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'keuangan-neon-'));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const app = buatApp({ db, neon, salinan: buatSalinan(db, dir), excel: { status: { keadaan: 'terbaru' }, minta() {} }, bukaPath() {}, folderPublik: '.' });
     const s = await new Promise((ok) => { const x = http.createServer(app).listen(0, '127.0.0.1', () => ok(x)); });
     t.after(() => { s.closeAllConnections(); s.close(); db.close(); });
     let versi;
@@ -92,6 +98,37 @@ test('komputer dan VPS memakai data yang sama lewat Neon', async (t) => {
   assert.equal(lokal.db.prepare("SELECT COUNT(*) AS n FROM transaksi WHERE catatan = 'putus'").get().n, 0);
   assert.equal((await lokal.isi()).length, 5);
   assert.equal((await lokal.minta('GET', 'excel')).neon.keadaan, 'aman');
+
+  // Pembatalan impor dan pemulihan di satu perangkat berlaku di perangkat lain.
+  const semua = (d) => JSON.stringify(['dompet', 'kategori', 'transaksi', 'impor', 'mutasi', 'cicilan'].map((x) => d.prepare(`SELECT * FROM ${x} ORDER BY id`).all()));
+  await lokal.minta('POST', 'cicilan', { nama: 'Mobil', jumlah: 5, tanggal: 31, mulai: '2026-01', akhir: null });
+  await vps.neon.segarkan();
+  await vps.minta('GET', 'awal');
+  const sebelumImpor = semua(lokal.db);
+  const mutasi = { tanggal: '2026-01-05', arah: 'keluar', jumlah: 12000, ket: 'QRIS WARUNG' };
+  assert.equal((await vps.minta('POST', 'impor', { berkas: [{ nama: 'bca.pdf', penyedia: 'bca', periode: { awal: '2026-01-01', akhir: '2026-01-31' }, saldo_akhir: 100, lengkap: true, baris: [mutasi] }] })).kode, 201);
+  await lokal.neon.segarkan();
+  const { terakhir } = await lokal.minta('GET', 'impor');
+  assert.equal(terakhir.banyak, 1);
+  assert.equal((await lokal.minta('POST', 'impor/batal', { waktu: terakhir.waktu })).kode, 200);
+  await vps.neon.segarkan();
+  assert.equal(semua(vps.db), sebelumImpor);
+  await vps.neon.segarkan();
+  await vps.minta('GET', 'awal');
+  await vps.minta('DELETE', `transaksi/${vps.db.prepare('SELECT MAX(id) AS n FROM transaksi').get().n}`);
+  const { daftar } = await vps.minta('GET', 'pulih');
+  assert.equal((await vps.minta('POST', 'pulih', { id: daftar.find((x) => x.jenis === 'sebelum impor').id })).kode, 200);
+  await lokal.neon.segarkan();
+  assert.equal(semua(lokal.db), sebelumImpor);
+  assert.equal(semua(vps.db), sebelumImpor);
+  // Pemulihan yang tidak sampai ke Neon dibatalkan.
+  putus = true;
+  assert.equal((await vps.minta('POST', 'pulih', { id: daftar.at(-1).id })).kode, 503);
+  assert.equal(semua(vps.db), sebelumImpor);
+  putus = false;
+
+  // Neon yang diisi versi lama belum punya tabel dan kolom baru.
+  await pglite.exec('DROP TABLE cicilan; ALTER TABLE kategori DROP COLUMN pinjaman; ALTER TABLE kategori DROP COLUMN anggaran');
 
   // Kolom yang ditambahkan versi aplikasi berikutnya terisi nilai bawaannya.
   await pglite.exec('ALTER TABLE dompet DROP COLUMN tampil');

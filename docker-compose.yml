@@ -21,8 +21,8 @@ services:
       SANDI_MASUK: ${SANDI_MASUK:?SANDI_MASUK wajib diisi}
       # Tanda salinan keuangan.db yang boleh digantikan data/ekspor/keuangan.db dari repo data. Tidak berlaku lagi begitu datanya berubah.
       GANTI_DENGAN_EKSPOR: 6a307a5c2f86d9924711afe2ec28a0166085b0bd
-      # Kosong = data hanya di volume ini. Terisi = data utama di Neon, dipakai bersama komputer.
-      DATABASE_URL: ${DATABASE_URL:-}
+      # Data utama di Neon, dipakai bersama komputer. Wajib, supaya VPS tidak pernah mencatat sendiri.
+      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL wajib diisi}
       CADANGAN_REPO: ${CADANGAN_REPO:?CADANGAN_REPO wajib diisi}
       CADANGAN_TOKEN: ${CADANGAN_TOKEN:?CADANGAN_TOKEN wajib diisi}
     volumes:

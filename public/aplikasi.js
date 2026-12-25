@@ -6,7 +6,8 @@ const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const ikon = (n) => `<svg aria-hidden="true"><use href="ikon.svg#${esc(n)}"/></svg>`;
 const ubin = (warna, n) => `<span class="ubin ${esc(warna)}">${ikon(n)}</span>`;
-const jumlahkan = (daftar, tipe) => daftar.reduce((n, t) => (t.tipe === tipe ? n + t.jumlah : n), 0);
+// Pinjaman dan cicilan dihitung terpisah dari pemasukan dan pengeluaran.
+const jumlahkan = (daftar, tipe, pinjaman = false) => daftar.reduce((n, t) => (t.tipe === tipe && !!t.pinjaman === pinjaman ? n + t.jumlah : n), 0);
 
 const isoLokal = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const hariIni = () => isoLokal(new Date());
@@ -38,7 +39,7 @@ const S = {
   halaman: HALAMAN[location.hash.slice(1)] ? location.hash.slice(1) : 'ringkasan',
   bulan: hariIni().slice(0, 7),
   dompet: [], kategori: [], transaksi: [], sebelumnya: { masuk: 0, keluar: 0 }, excel: {},
-  cari: '', tipe: '', saringDompet: '',
+  cari: '', tipe: '', saringDompet: '', semuaBulan: false, semua: [], banyakBaris: 300, cicilan: [],
 };
 
 async function api(metode, url, badan) {
@@ -74,10 +75,10 @@ let urutanMuat = 0;
 async function muat() {
   const urutan = ++urutanMuat;
   try {
-    const [awal, bulanan] = await Promise.all([api('GET', 'awal'), api('GET', `transaksi?bulan=${S.bulan}`), jedaPembuka]);
+    const [awal, bulanan, semua] = await Promise.all([api('GET', 'awal'), api('GET', `transaksi?bulan=${S.bulan}`), S.semuaBulan ? api('GET', 'transaksi?bulan=semua') : null, jedaPembuka]);
     if (urutan !== urutanMuat) return; // bulan sudah berganti lagi
     // Bila datanya berganti di antara dua permintaan, pakai yang lama supaya penyimpanan berikutnya memuat ulang.
-    Object.assign(S, awal, bulanan, { versi: awal.versi === bulanan.versi ? awal.versi : '' });
+    Object.assign(S, awal, bulanan, semua, { versi: awal.versi === bulanan.versi && (!semua || semua.versi === awal.versi) ? awal.versi : '' });
     tampilkan();
     pantauExcel();
   } catch (e) { kabar(e.message); }
@@ -162,7 +163,7 @@ function tampilkan() {
   const h = HALAMAN[S.halaman];
   document.title = `${h.nama} | Catatan Keuangan`;
   $('#judul-jendela').textContent = h.nama;
-  $('#bulan').hidden = !h.bulan;
+  $('#bulan').hidden = !h.bulan || (S.halaman === 'transaksi' && S.semuaBulan);
   $('#nama-bulan').textContent = namaBulan(S.bulan);
   $('#bilah-saldo').textContent = `Saldo ${rp(saldoTotal())}`;
   $('#aksi').innerHTML = {
@@ -259,14 +260,15 @@ function barisTransaksi(t, denganTanggal) {
 function tampilRingkasan(el) {
   const masuk = jumlahkan(S.transaksi, 'masuk');
   const keluar = jumlahkan(S.transaksi, 'keluar');
+  const [pinjam, cicil] = [jumlahkan(S.transaksi, 'masuk', true), jumlahkan(S.transaksi, 'keluar', true)];
   const tampak = S.dompet.filter((d) => d.tampil !== 0);
-  const perKategori = Object.values(S.transaksi.filter((t) => t.tipe === 'keluar').reduce((o, t) => {
+  const perKategori = Object.values(S.transaksi.filter((t) => t.tipe === 'keluar' && !t.pinjaman).reduce((o, t) => {
     (o[t.kategori_id] ??= { ...t, jumlah: 0 }).jumlah += t.jumlah;
     return o;
   }, {})).sort((a, b) => b.jumlah - a.jumlah);
   const hampa = `<div class="hampa"><p>Belum ada catatan di ${namaBulan(S.bulan)}. Catat pemasukan atau pengeluaran pertama, dan grafiknya muncul di sini.</p></div>`;
 
-  el.innerHTML = `<div class="ringkasan">
+  el.innerHTML = `<div class="ringkasan">${perhatianHtml()}
     <section class="utama-ringkas">
       <div class="sorot">${bintang(KILAU_SOROT)}
         <p>Saldo semua dompet</p>
@@ -275,6 +277,7 @@ function tampilRingkasan(el) {
           <button data-lihat="masuk"><span class="bulat">${ikon('arrow-down-left')}</span><span class="uang" data-angka="masuk" data-nilai="${masuk}">${rp(masuk)}</span><small>Masuk, bulan lalu ${rp(S.sebelumnya.masuk)}</small></button>
           <button data-lihat="keluar"><span class="bulat">${ikon('arrow-up-right')}</span><span class="uang" data-angka="keluar" data-nilai="${keluar}">${rp(keluar)}</span><small>Keluar, bulan lalu ${rp(S.sebelumnya.keluar)}</small></button>
         </div>
+        ${pinjam || cicil ? `<button class="terpisah" data-lihat="pinjaman">${[pinjam && `Pinjaman ${rp(pinjam)}`, cicil && `Cicilan ${rp(cicil)}`].filter(Boolean).join(' dan ')} dihitung terpisah</button>` : ''}
       </div>
       ${S.transaksi.length ? [['masuk', 'Pemasukan', masuk], ['keluar', 'Pengeluaran', keluar]].map(([tipe, nama, total]) => `<div class="harian">
       <div class="bagian-kepala"><h2>${nama} harian</h2></div>
@@ -285,7 +288,7 @@ function tampilRingkasan(el) {
       <div class="bagian-kepala"><h2>Dompet</h2>${S.dompet.length ? '<button class="tombol" data-form="tampil">Atur tampilan</button>' : ''}</div>
       ${S.dompet.length && !tampak.length ? '<p class="sub">Semua dompet disembunyikan. Pilih Atur Tampilan untuk memunculkannya.</p>' : ''}
       <div class="tumpuk">${tampak.map((d) => `
-      <button class="kartu ${esc(d.warna)}" data-buka="dompet"><span class="kartu-atas"><span>${ikon(JENIS[d.jenis])}${esc(d.nama)}</span><span class="kartu-saldo" data-angka="dompet-${d.id}" data-nilai="${d.saldo}">${rp(d.saldo)}</span></span></button>`).join('')}</div>
+      <button class="kartu ${esc(d.warna)}" data-buka="dompet"><span class="kartu-atas"><span>${ikon(JENIS[d.jenis])}${esc(d.nama)}</span><span class="kartu-saldo" data-angka="dompet-${d.id}" data-nilai="${d.saldo}">${rp(d.saldo)}</span></span>${d.sampai ? `<small>${ketSampai(d)}</small>` : ''}</button>`).join('')}</div>
     </section>
     ${S.transaksi.length ? `
     <section>
@@ -298,8 +301,53 @@ function tampilRingkasan(el) {
       <div class="bagian-kepala"><h2>Terbaru</h2><button class="tombol" data-buka="transaksi">Lihat semua</button></div>
       <div class="rapat">${S.transaksi.slice(0, 6).map((t) => barisTransaksi(t, true)).join('')}</div>
     </section>` : ''}
+    ${anggaranHtml()}
+    ${cicilanHtml()}
   </div>`;
   gambarGrafik();
+}
+
+/** "Data sampai 30 Nov": tanggal terakhir yang tercakup e-statement dompet itu. */
+const tglPendek = (iso) => tanggal(iso, { day: 'numeric', month: 'short', ...(iso.slice(0, 4) !== hariIni().slice(0, 4) && { year: 'numeric' }) });
+const ketSampai = (d) => `Data sampai ${tglPendek(d.sampai)}`;
+
+const selisihHari = (iso) => Math.round((Date.parse(iso) - Date.parse(hariIni())) / 864e5);
+const ketJatuh = (iso) => {
+  const n = selisihHari(iso);
+  return n < 0 ? `Lewat ${-n} hari` : n === 0 ? 'Jatuh tempo hari ini' : n === 1 ? 'Jatuh tempo besok' : `${n} hari lagi`;
+};
+
+/** Hal yang membuat angka di halaman ini belum bisa dipegang, dan cicilan yang sudah dekat. */
+function perhatianHtml() {
+  const tertinggal = S.dompet.filter((d) => d.tertinggal);
+  const minus = S.dompet.filter((d) => d.saldo < 0 && !d.tertinggal);
+  const dekat = S.cicilan.filter((c) => c.jatuh && selisihHari(c.jatuh) <= 7).sort((a, b) => a.jatuh.localeCompare(b.jatuh));
+  const isi = [
+    ...dekat.map((c) => ['receipt', `${c.nama} ${rp(c.jumlah)}`, `${ketJatuh(c.jatuh)}, ${tanggal(c.jatuh, { day: 'numeric', month: 'long' })}`, `<button class="tombol" data-form="dibayar" data-id="${c.id}">Sudah dibayar</button>`]),
+    tertinggal.length && ['triangle-alert', 'Saldo belum lengkap', `${tertinggal.map((d) => `${d.nama} ${d.sampai ? `baru sampai ${tglPendek(d.sampai)}` : 'belum punya e-statement'}`).join(', ')}, padahal ada transfer sesudahnya. Impor e-statement terbarunya.`, '<button class="tombol" data-buka="impor">Impor</button>'],
+    minus.length && ['triangle-alert', `Saldo ${minus.map((d) => d.nama).join(', ')} minus`, 'Saldo awalnya belum diisi, atau ada uang masuk yang belum tercatat.', '<button class="tombol" data-buka="dompet">Periksa dompet</button>'],
+  ].filter(Boolean);
+  return isi.length ? `<ul class="perhatian">${isi.map(([i, judul, ket, tombol]) => `<li>${ubin('kuning', i)}<span><b>${esc(judul)}</b><span class="sub">${esc(ket)}</span></span>${tombol}</li>`).join('')}</ul>` : '';
+}
+
+function anggaranHtml() {
+  const isi = S.kategori.filter((k) => k.anggaran && !k.pinjaman).map((k) => ({ ...k, terpakai: S.transaksi.reduce((n, t) => (t.kategori_id === k.id ? n + t.jumlah : n), 0) }))
+    .sort((a, b) => b.terpakai / b.anggaran - a.terpakai / a.anggaran);
+  return `<section><div class="bagian-kepala"><h2>Anggaran</h2><button class="tombol" data-form="anggaran">Atur anggaran</button></div>
+    ${isi.length ? `<ul class="porsi">${isi.map((k) => {
+      const sisa = k.anggaran - k.terpakai;
+      return `<li><button data-lihat="keluar" data-cari="${esc(k.nama)}">${ubin(k.warna, k.ikon)}<span>${esc(k.nama)}</span><span class="uang">${rp(k.terpakai)}</span>
+        <span class="jalur wadah"><i style="width:${Math.min(100, k.terpakai / k.anggaran * 100)}%;--penuh:${Math.max(100, k.anggaran / Math.max(1, k.terpakai) * 100)}%"></i></span>
+        <span class="${sisa < 0 ? 'alasan' : 'sub'}">${sisa < 0 ? `Lewat ${rp(-sisa)} dari ${rp(k.anggaran)}` : `Sisa ${rp(sisa)} dari ${rp(k.anggaran)}`}</span></button></li>`;
+    }).join('')}</ul>` : '<p class="sub">Tentukan batas pengeluaran per kategori, dan sisanya terlihat di sini setiap bulan.</p>'}</section>`;
+}
+
+function cicilanHtml() {
+  const isi = [...S.cicilan].sort((a, b) => (a.jatuh ?? '9').localeCompare(b.jatuh ?? '9'));
+  return `<section><div class="bagian-kepala"><h2>Cicilan</h2><button class="tombol" data-form="cicilan">Tambah cicilan</button></div>
+    ${isi.length ? `<div class="rapat">${isi.map((c) => `<button class="baris" data-form="cicilan" data-id="${c.id}">${ubin('ungu', 'receipt')}
+      <span><b>${esc(c.nama)}</b><span class="${c.jatuh && selisihHari(c.jatuh) < 0 ? 'alasan' : 'sub'}">${c.jatuh ? `${tglPendek(c.jatuh)}, ${ketJatuh(c.jatuh).toLowerCase()}` : 'Selesai'}</span></span><span class="uang">${rp(c.jumlah)}</span></button>`).join('')}</div>`
+    : '<p class="sub">Catat cicilan bulanan, dan pengingatnya muncul di atas mulai tujuh hari sebelum jatuh tempo.</p>'}</section>`;
 }
 
 function skala(maks) {
@@ -369,7 +417,7 @@ function gambarSatu(wadah) {
 }
 
 function lihatTransaksi(saring = {}) {
-  Object.assign(S, { cari: '', tipe: '', saringDompet: '' }, saring);
+  Object.assign(S, { cari: '', tipe: '', saringDompet: '', semuaBulan: false }, saring);
   sembunyiTip();
   bukaHalaman('transaksi');
 }
@@ -385,30 +433,39 @@ function tampilTransaksi(el) {
   const opsi = (daftar, nilai) => daftar.map(([v, n]) => `<option value="${esc(v)}" ${String(v) === String(nilai) ? 'selected' : ''}>${esc(n)}</option>`).join('');
   el.innerHTML = `<div class="saring">
       <label>${ikon('search')}<input type="search" id="cari" placeholder="Cari kategori, catatan, atau dompet" aria-label="Cari transaksi" value="${esc(S.cari)}"></label>
-      <select id="saring-tipe" aria-label="Jenis transaksi">${opsi([['', 'Semua jenis'], ['masuk', 'Pemasukan'], ['keluar', 'Pengeluaran'], ['transfer', 'Transfer']], S.tipe)}</select>
+      <select id="saring-tipe" aria-label="Jenis transaksi">${opsi([['', 'Semua jenis'], ['masuk', 'Pemasukan'], ['keluar', 'Pengeluaran'], ['pinjaman', 'Pinjaman dan cicilan'], ['transfer', 'Transfer']], S.tipe)}</select>
       <select id="saring-dompet" aria-label="Dompet">${opsi([['', 'Semua dompet'], ...S.dompet.map((d) => [d.id, d.nama])], S.saringDompet)}</select>
+      <span class="centang"><input type="checkbox" id="semua-bulan" ${S.semuaBulan ? 'checked' : ''}><label for="semua-bulan">Semua bulan</label></span>
     </div><div id="daftar"></div>`;
-  $('#cari').oninput = (e) => { S.cari = e.target.value; isiDaftar(); };
-  $('#saring-tipe').onchange = (e) => { S.tipe = e.target.value; isiDaftar(); };
-  $('#saring-dompet').onchange = (e) => { S.saringDompet = e.target.value; isiDaftar(); };
+  const saring = (kunci) => (e) => { S[kunci] = e.target.value; S.banyakBaris = 300; isiDaftar(); };
+  $('#cari').oninput = saring('cari');
+  $('#saring-tipe').onchange = saring('tipe');
+  $('#saring-dompet').onchange = saring('saringDompet');
+  $('#semua-bulan').onchange = async (e) => { S.semuaBulan = e.target.checked; S.banyakBaris = 300; await muat(); $('#semua-bulan')?.focus(); };
   isiDaftar();
 }
 
 function isiDaftar() {
   const q = S.cari.trim().toLowerCase();
   const id = Number(S.saringDompet);
-  const cocok = S.transaksi.filter((t) => (!S.tipe || t.tipe === S.tipe)
+  const daftar = S.semuaBulan ? S.semua : S.transaksi;
+  const kapan = S.semuaBulan ? 'semua bulan' : namaBulan(S.bulan);
+  const cocok = daftar.filter((t) => (!S.tipe || (t.pinjaman ? 'pinjaman' : t.tipe) === S.tipe)
     && (!id || t.dompet_id === id || t.ke_dompet_id === id)
     && (!q || [t.kategori ?? 'Transfer', t.catatan, t.dompet, t.ke_dompet].join(' ').toLowerCase().includes(q)));
-  const hari = Map.groupBy ? Map.groupBy(cocok, (t) => t.tanggal) : cocok.reduce((m, t) => m.set(t.tanggal, [...(m.get(t.tanggal) ?? []), t]), new Map());
-  $('#daftar').innerHTML = [...hari].map(([iso, isi]) => {
-    const [m, k] = [jumlahkan(isi, 'masuk'), jumlahkan(isi, 'keluar')];
-    return `<section class="hari" id="hari-${iso}"><div class="hari-kepala"><h2>${tanggal(iso, { weekday: 'long', day: 'numeric', month: 'long' })}</h2>
-      <span class="sub">${[m && `Masuk ${rp(m)}`, k && `Keluar ${rp(k)}`].filter(Boolean).join(', ')}</span></div>
+  const tampil = cocok.slice(0, S.banyakBaris);
+  const hari = Map.groupBy ? Map.groupBy(tampil, (t) => t.tanggal) : tampil.reduce((m, t) => m.set(t.tanggal, [...(m.get(t.tanggal) ?? []), t]), new Map());
+  const arus = (isi) => [[jumlahkan(isi, 'masuk'), 'Masuk'], [jumlahkan(isi, 'keluar'), 'Keluar'], [jumlahkan(isi, 'masuk', true), 'Pinjaman'], [jumlahkan(isi, 'keluar', true), 'Cicilan']].filter(([n]) => n).map(([n, nama]) => `${nama} ${rp(n)}`).join(', ');
+  const total = S.semuaBulan && cocok.length ? `<p class="sub">${cocok.length} transaksi. ${arus(cocok)}</p>` : '';
+  const lanjut = cocok.length > tampil.length ? `<button class="tombol" id="lanjut">Tampilkan ${Math.min(300, cocok.length - tampil.length)} lagi</button>` : '';
+  $('#daftar').innerHTML = total + ([...hari].map(([iso, isi]) => {
+    return `<section class="hari" id="hari-${iso}"><div class="hari-kepala"><h2>${tanggal(iso, { weekday: 'long', day: 'numeric', month: 'long', ...(S.semuaBulan && { year: 'numeric' }) })}</h2>
+      <span class="sub">${arus(isi)}</span></div>
       <div class="rapat">${isi.map((t) => barisTransaksi(t)).join('')}</div></section>`;
-  }).join('') || (S.transaksi.length
-    ? `<div class="hampa"><p>Tidak ada transaksi yang cocok di ${namaBulan(S.bulan)}.</p><button class="tombol" data-lihat="">Hapus saringan</button></div>`
-    : `<div class="hampa"><p>Belum ada transaksi di ${namaBulan(S.bulan)}.</p><button class="tombol" data-form="transaksi">Catat transaksi</button></div>`);
+  }).join('') + lanjut || (daftar.length
+    ? `<div class="hampa"><p>Tidak ada transaksi yang cocok di ${kapan}.</p><button class="tombol" data-lihat="">Hapus saringan</button></div>`
+    : `<div class="hampa"><p>Belum ada transaksi di ${kapan}.</p><button class="tombol" data-form="transaksi">Catat transaksi</button></div>`));
+  if (lanjut) $('#lanjut').onclick = () => { S.banyakBaris += 300; isiDaftar(); };
 }
 
 /* ---------- Dompet, kategori, Excel ---------- */
@@ -416,13 +473,13 @@ function tampilDompet(el) {
   el.innerHTML = S.dompet.length ? `<div class="dompet">${S.dompet.map((d) => `
     <button class="kartu ${esc(d.warna)}" data-form="dompet" data-id="${d.id}" aria-label="Ubah dompet ${esc(d.nama)}, saldo ${rp(d.saldo)}">
       <span class="kartu-atas"><span>${ikon(JENIS[d.jenis])}${esc(d.nama)}</span>${ikon('pencil')}</span>
-      <span><span class="kartu-saldo" data-angka="dompet-${d.id}" data-nilai="${d.saldo}">${rp(d.saldo)}</span><br>${esc(d.jenis)}</span></button>`).join('')}</div>`
+      <span><span class="kartu-saldo" data-angka="dompet-${d.id}" data-nilai="${d.saldo}">${rp(d.saldo)}</span><br>${esc(d.jenis)}${d.sampai ? `, ${ketSampai(d)}` : ''}</span></button>`).join('')}</div>`
     : '<div class="hampa"><p>Belum ada dompet. Tambahkan satu supaya transaksi bisa dicatat.</p></div>';
 }
 
 function tampilKategori(el) {
   const kelompok = (tipe, judul) => `<section><div class="bagian-kepala"><h2>${judul}</h2></div><div class="rapat">${S.kategori.filter((k) => k.tipe === tipe).map((k) => `
-    <button class="baris" data-form="kategori" data-id="${k.id}">${ubin(k.warna, k.ikon)}<b>${esc(k.nama)}</b><span class="sub">${ikon('pencil')}</span></button>`).join('')}</div></section>`;
+    <button class="baris" data-form="kategori" data-id="${k.id}">${ubin(k.warna, k.ikon)}<span><b>${esc(k.nama)}</b>${k.pinjaman ? '<span class="sub">Dihitung terpisah</span>' : ''}</span><span class="sub">${ikon('pencil')}</span></button>`).join('')}</div></section>`;
   el.innerHTML = `<div class="kategori">${kelompok('keluar', 'Pengeluaran')}${kelompok('masuk', 'Pemasukan')}</div>`;
 }
 
@@ -448,11 +505,12 @@ function tampilExcel(el) {
     ${x.web ? `<div class="deret"><a class="tombol utama" href="/api/excel/unduh">${ikon('download')}Unduh Excel</a></div>` : `<code>${esc(x.file)}</code>
     <div class="deret"><button class="tombol utama" data-excel="file">${ikon('file-spreadsheet')}Buka di Excel</button><button class="tombol" data-excel="folder">${ikon('folder-open')}Buka folder</button></div>`}
     <div><h2>Isi file</h2><br><ul>
-      <li>Ringkasan: pemasukan, pengeluaran, dan selisih setiap bulan</li>
+      <li>Ringkasan: pemasukan, pengeluaran, selisih, dan pinjaman setiap bulan</li>
       <li>Transaksi: semua catatan dari awal, siap disaring</li>
       <li>Pengeluaran Per Kategori: satu baris per bulan</li>
       <li>Dompet: saldo awal, arus, dan saldo akhir</li></ul></div>
     <p class="sub">Satu file ini terus bertambah setiap Anda mencatat. Ubah data lewat aplikasi, karena perubahan langsung di Excel akan tertimpa.</p>
+    <div><h2>Pulihkan data</h2><p class="sub">Kembali ke isi sebelum impor, sebelum salah hapus, atau hari sebelumnya.</p><br><button class="tombol" data-form="pulih">Pulihkan dari cadangan</button></div>
   </div>`;
 }
 
@@ -483,10 +541,10 @@ const radio = (nama, nilai, pilih, isi) => `<label><input type="radio" name="${n
 const segmen = (nama, daftar, pilih, label) => `<fieldset class="segmen" style="--n:${daftar.length}" aria-label="${label}">${daftar.map(([v, n]) => radio(nama, v, pilih, `<span>${n}</span>`)).join('')}</fieldset>`;
 const pilihWarna = (w) => `<fieldset class="lapang"><legend>Warna</legend><div class="pilihan kecil">${WARNA.map((v, i) => radio('warna', v, w, `<span><i class="ubin ${v}" role="img" aria-label="Warna ${i + 1} dari pink ke ungu"></i></span>`)).join('')}</div></fieldset>`;
 
-function bukaLembar({ judul, isi, simpan, hapus, siap, lagi }) {
+function bukaLembar({ judul, isi, simpan, hapus, siap, lagi, tombol: namaTombol = 'Simpan' }) {
   lembar.innerHTML = `<form novalidate><div class="lembar-kepala"><h2 id="judul-lembar">${judul}</h2><button type="button" data-tutup aria-label="Tutup">${ikon('x')}</button></div>
     ${isi}<p class="galat" role="alert" hidden></p>
-    <div class="lembar-kaki">${hapus ? `<button type="button" class="tombol bahaya" data-hapus>${ikon('trash-2')}Hapus</button>` : ''}<button type="button" class="tombol" data-tutup>Batal</button>${lagi ? '<button class="tombol" value="lagi">Simpan, catat lagi</button>' : ''}<button class="tombol utama" data-simpan>Simpan</button></div></form>`;
+    <div class="lembar-kaki">${hapus ? `<button type="button" class="tombol bahaya" data-hapus>${ikon('trash-2')}Hapus</button>` : ''}<button type="button" class="tombol" data-tutup>Batal</button>${lagi ? '<button class="tombol" value="lagi">Simpan, catat lagi</button>' : ''}${namaTombol ? `<button class="tombol utama" data-simpan>${namaTombol}</button>` : ''}</div></form>`;
   const form = $('form', lembar);
   const jalankan = async (kerja, lanjut) => {
     const tombol = $$('.lembar-kaki button', form);
@@ -548,7 +606,7 @@ const angkaIsian = (n) => n.toLocaleString('id-ID');
 const FORM = {
   transaksi(id, isian) {
     if (!S.dompet.length) { bukaHalaman('dompet'); kabar('Tambahkan dompet dulu sebelum mencatat.'); return; }
-    const lama = S.transaksi.find((t) => t.id === id);
+    const lama = S.transaksi.find((t) => t.id === id) ?? (S.semuaBulan ? S.semua.find((t) => t.id === id) : undefined);
     const terakhir = Number(localStorage.getItem('dompet'));
     const t = lama ?? isian ?? {
       tipe: 'keluar', catatan: '',
@@ -642,11 +700,97 @@ const FORM = {
     bukaLembar({
       judul: lama ? 'Ubah kategori' : 'Tambah kategori',
       isi: `${lama ? `<input type="hidden" name="tipe" value="${k.tipe}">` : segmen('tipe', [['keluar', 'Pengeluaran'], ['masuk', 'Pemasukan']], k.tipe, 'Jenis kategori')}
-        <label class="lapang"><span>Nama</span><input name="nama" data-awal maxlength="40" autocomplete="off" value="${esc(k.nama)}"></label>${pilihWarna(k.warna)}
+        <label class="lapang"><span>Nama</span><input name="nama" data-awal maxlength="40" autocomplete="off" value="${esc(k.nama)}"></label>
+        <label class="centang"><input type="checkbox" name="pinjaman" ${k.pinjaman ? 'checked' : ''}><span>Pinjaman atau cicilan, dihitung terpisah</span></label>${pilihWarna(k.warna)}
         <fieldset class="lapang"><legend>Ikon</legend><div class="pilihan kecil">${IKON.map((v) => radio('ikon', v, k.ikon, `<span title="${v}"><i class="ubin polos">${ikon(v)}</i></span>`)).join('')}</div></fieldset>`,
-      async simpan(f) { await kirim('kategori', id, f); kabar('Kategori disimpan'); },
+      async simpan(f) { await kirim('kategori', id, { ...f, pinjaman: !!f.pinjaman }); kabar('Kategori disimpan'); },
       hapus: lama && (async () => { await api('DELETE', `kategori/${id}`); kabar('Kategori dihapus'); }),
     });
+  },
+  anggaran() {
+    const daftar = S.kategori.filter((k) => k.tipe === 'keluar' && !k.pinjaman);
+    bukaLembar({
+      judul: 'Anggaran per bulan',
+      isi: `<p class="sub">Kosongkan yang tidak perlu dibatasi. Bisa ditulis 500rb atau 1,5jt.</p>
+        <div class="daftar-centang">${daftar.map((k, i) => `<label class="centang">${ubin(k.warna, k.ikon)}<span>${esc(k.nama)}</span><input name="${k.id}" inputmode="text" autocomplete="off" placeholder="Tanpa batas" value="${k.anggaran ? angkaIsian(k.anggaran) : ''}" ${i ? '' : 'data-awal'}></label>`).join('')}</div>`,
+      async simpan(f) {
+        const anggaran = daftar.map((k) => {
+          const n = f[k.id].trim() ? uangDari(f[k.id], `Anggaran ${k.nama} belum terbaca. Contoh: 500.000 atau 500rb.`) : null;
+          return [k.id, n || null];
+        });
+        await api('PUT', 'anggaran', { anggaran });
+        kabar('Anggaran disimpan');
+      },
+    });
+  },
+  cicilan(id) {
+    const lama = S.cicilan.find((c) => c.id === id);
+    const jatuh = lama ? lama.jatuh ?? lama.akhir : hariIni();
+    bukaLembar({
+      judul: lama ? 'Ubah cicilan' : 'Tambah cicilan',
+      isi: `<label class="lapang"><span>Nama</span><input name="nama" data-awal maxlength="40" autocomplete="off" placeholder="Misalnya Cicilan Mobil" value="${esc(lama?.nama)}"></label>
+        <label class="lapang jumlah"><span>Jumlah per bulan</span><input name="jumlah" data-uang autocomplete="off" placeholder="0" value="${lama ? angkaIsian(lama.jumlah) : ''}"><small data-pratinjau>Bisa ditulis 2.150.000 atau 2,15jt</small></label>
+        <div class="dua"><label class="lapang"><span>Jatuh tempo berikutnya</span><input type="date" name="jatuh" value="${jatuh}"></label>
+        <label class="lapang"><span>Berakhir pada</span><input type="date" name="akhir" value="${lama?.akhir ?? ''}"></label></div>
+        <p class="sub">Berulang setiap bulan di tanggal yang sama. Kosongkan Berakhir Pada bila belum tahu. Pembayaran dikenali otomatis dari catatan cicilan yang jumlahnya sama atau menyebut namanya.</p>`,
+      siap: pasangPratinjau,
+      async simpan(f) {
+        if (!f.jatuh) throw new Error('Isi tanggal jatuh tempo berikutnya.');
+        if (f.akhir && f.akhir < f.jatuh) throw new Error('Tanggal berakhir harus setelah jatuh tempo berikutnya.');
+        await kirim('cicilan', id, {
+          nama: f.nama, jumlah: uangDari(f.jumlah, 'Isi jumlah, misalnya 2.150.000 atau 2,15jt.'), akhir: f.akhir || null,
+          // Tanggal 31 tetap 31 walau bulan yang tampil lebih pendek.
+          ...(lama && f.jatuh === jatuh ? { mulai: lama.jatuh?.slice(0, 7) ?? lama.mulai, tanggal: lama.tanggal } : { mulai: f.jatuh.slice(0, 7), tanggal: Number(f.jatuh.slice(8)) }),
+        });
+        kabar('Cicilan disimpan');
+      },
+      hapus: lama && (async () => { await api('DELETE', `cicilan/${id}`); kabar('Cicilan dihapus'); }),
+    });
+  },
+  async dibayar(id) {
+    const c = S.cicilan.find((x) => x.id === id);
+    const tandai = (mulai) => api('PUT', `cicilan/${id}`, { nama: c.nama, jumlah: c.jumlah, tanggal: c.tanggal, akhir: c.akhir, mulai }).then(muat);
+    try {
+      await tandai(c.berikut);
+      kabar(`${c.nama} ditandai sudah dibayar`, { nama: 'Urungkan', jalankan: () => tandai(c.mulai).catch((e) => kabar(e.message)) });
+    } catch (e) { kabar(e.message); }
+  },
+  async pulih() {
+    const NAMA = { harian: 'Awal hari itu', 'sebelum impor': 'Sebelum impor', 'sebelum batal': 'Sebelum impor dibatalkan', 'sebelum pulih': 'Sebelum pemulihan', 'sebelum neon': 'Sebelum disamakan dengan Neon', github: 'Cadangan GitHub' };
+    const waktu = (w) => new Date(w).toLocaleString('id-ID', { dateStyle: 'long', timeStyle: 'short' });
+    try {
+      const { daftar, pesan } = await api('GET', 'pulih');
+      bukaLembar({
+        judul: 'Pulihkan dari cadangan', tombol: null,
+        isi: `${pesan ? `<p class="sub">Cadangan GitHub tidak bisa dibaca. ${esc(pesan)}</p>` : ''}${daftar.length ? `<div class="rapat">${daftar.map((x) => `<button type="button" class="baris" data-cadangan="${esc(x.id)}">${ubin('hijau', 'folder-open')}<span><b>${waktu(x.waktu)}</b><span class="sub">${NAMA[x.jenis]}</span></span>${ikon('chevron-right')}</button>`).join('')}</div>` : '<p class="sub">Belum ada cadangan. Yang pertama dibuat sebelum perubahan berikutnya.</p>'}`,
+        siap(form) {
+          $$('[data-cadangan]', form).forEach((b, i) => {
+            b.onclick = async () => {
+              $$('[data-cadangan]', form).forEach((x) => { x.disabled = true; });
+              try { periksa(b.dataset.cadangan, daftar[i], await api('GET', `pulih/periksa?id=${encodeURIComponent(b.dataset.cadangan)}`)); } catch (e) {
+                const g = $('.galat', form);
+                g.textContent = e.message;
+                g.hidden = false;
+                $$('[data-cadangan]', form).forEach((x) => { x.disabled = false; });
+              }
+            };
+          });
+        },
+      });
+    } catch (e) { kabar(e.message); }
+    function periksa(id, x, { cadangan, sekarang }) {
+      const isi = (r) => `${r.transaksi} transaksi${r.terakhir ? ` sampai ${tanggal(r.terakhir, { day: 'numeric', month: 'long', year: 'numeric' })}` : ''}, ${r.dompet} dompet`;
+      bukaLembar({
+        judul: 'Pulihkan data ini?', tombol: 'Pulihkan',
+        isi: `<div><b>Cadangan ${waktu(x.waktu)}</b><p>${isi(cadangan)}</p></div><div><b>Data sekarang</b><p>${isi(sekarang)}</p></div>
+          <p class="sub">Semua catatan, dompet, kategori, anggaran, dan cicilan diganti dengan isi cadangan${S.excel.neon ? ', di komputer dan di web' : ''}. Data sekarang disimpan dulu, jadi bisa dikembalikan dari daftar yang sama.</p>`,
+        async simpan() {
+          await api('POST', 'pulih', { id });
+          tampilImpor.lupakan();
+          kabar('Data dipulihkan');
+        },
+      });
+    }
   },
 };
 
@@ -735,7 +879,7 @@ $('#latar').insertAdjacentHTML('beforeend', bintang(KILAU_LATAR));
 $$('.kilau').forEach((el) => el.insertAdjacentHTML('afterbegin', bintang(KILAU_PENUH)));
 
 const tampilImpor = buatHalamanImpor({
-  api, S, $, $$, esc, ikon, ubin, rp, tanggal, kabar, percikan, muat, bergerak,
+  api, S, $, $$, esc, ikon, ubin, rp, tanggal, kabar, percikan, muat, bergerak, bukaLembar,
   animasikan: (el) => gerakkan(el, [{ transform: 'translateY(30px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 480, easing: PEGAS }),
 });
 

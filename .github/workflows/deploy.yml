@@ -78,7 +78,13 @@ jobs:
           SANDI_MASUK: ${{ secrets.SANDI_MASUK }}
           CADANGAN_REPO: ${{ vars.CADANGAN_REPO }}
           CADANGAN_TOKEN: ${{ secrets.CADANGAN_TOKEN }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: |
+          # Tanpa Neon, VPS akan mencatat sendiri dan catatan itu hilang saat tersambung lagi. Versi yang sedang berjalan dibiarkan.
+          case "$DATABASE_URL" in
+            postgres://*|postgresql://*) ;;
+            *) echo "::error::Secret DATABASE_URL kosong atau bukan alamat postgresql://. Deploy dibatalkan. Lihat docs/DEPLOY.md langkah 6."; exit 1 ;;
+          esac
           missing=""
           for n in HOSTINGER_API_KEY HOSTINGER_VM_ID SANDI_MASUK CADANGAN_REPO CADANGAN_TOKEN; do
             [ -n "${!n}" ] || missing="$missing $n"

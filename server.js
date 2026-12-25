@@ -6,6 +6,7 @@ import { buatSinkronExcel } from './src/excel.js';
 import { buatApp } from './src/app.js';
 import { buatGerbang } from './src/gerbang.js';
 import { buatKolam, buatNeon } from './src/neon.js';
+import { buatSalinan } from './src/salinan.js';
 import { buatCadangan, pakaiEkspor, pulihkan } from './src/cadangan.js';
 
 const akar = import.meta.dirname;
@@ -35,10 +36,11 @@ if (TUJUAN) {
 }
 const db = bukaDb(FILE_DB);
 const excel = buatSinkronExcel(db, FILE_EXCEL);
+const salinan = buatSalinan(db, path.join(DATA, 'cadangan'), () => cadangan);
 // Tanpa DATABASE_URL, data hanya ada di database SQLite ini.
 const neon = process.env.DATABASE_URL ? buatNeon(db, buatKolam(process.env.DATABASE_URL), {
   bolehIsi: !!SANDI, // data VPS yang dipakai untuk mengisi Neon pertama kali
-  sebelumGanti: () => cadangkan('sebelum neon'),
+  sebelumGanti: () => salinan.buat('sebelum neon'),
   berubah: () => excel.minta(),
 }) : null;
 if (neon) {
@@ -47,23 +49,12 @@ if (neon) {
   if (TUJUAN) setInterval(() => neon.segarkan().catch(() => {}), 3600000).unref();
 }
 const cadangan = TUJUAN ? buatCadangan(db, excel, TUJUAN) : null;
-/** Salinan database sebelum setiap impor, atau sebelum diganti isi Neon, untuk kembali bila hasilnya tidak sesuai. Disimpan sepuluh yang terakhir. */
-function cadangkan(awalan = 'sebelum impor') {
-  const folder = path.join(DATA, 'cadangan');
-  fs.mkdirSync(folder, { recursive: true });
-  const w = new Date();
-  const dua = (n) => String(n).padStart(2, '0');
-  const nama = `${awalan} ${w.getFullYear()}-${dua(w.getMonth() + 1)}-${dua(w.getDate())} ${dua(w.getHours())}.${dua(w.getMinutes())}.${dua(w.getSeconds())}.${String(w.getMilliseconds()).padStart(3, '0')}.db`;
-  db.prepare('VACUUM INTO ?').run(path.join(folder, nama));
-  const lama = fs.readdirSync(folder).filter((f) => f.startsWith(`${awalan} `) && /^ \d{4}-\d{2}-\d{2} [\d.]+\.db$/.test(f.slice(awalan.length))).sort().slice(0, -10);
-  for (const f of lama) fs.rmSync(path.join(folder, f));
-}
 const app = buatApp({
   db,
   excel,
   bukaPath: (apa) => buka(apa === 'folder' ? DATA : FILE_EXCEL),
   folderPublik: path.join(akar, 'public'),
-  cadangkan,
+  salinan,
   web: SANDI ? { gerbang: buatGerbang(SANDI), domain: process.env.DOMAIN } : null,
   cadangan,
   neon,

@@ -110,8 +110,20 @@ export function bukaDb(file) {
     // tampil = kartunya muncul di Ringkasan.
     db.exec('BEGIN; ALTER TABLE dompet ADD COLUMN tampil INTEGER NOT NULL DEFAULT 1; PRAGMA user_version = 4; COMMIT');
   }
+  if (db.prepare('PRAGMA user_version').get().user_version === 4) {
+    // pinjaman: 1 = uang pinjaman atau cicilan, NULL = menurut namanya. anggaran = batas per bulan.
+    // cicilan: jatuh tempo setiap tanggal itu, dari bulan "mulai" yang belum dibayar sampai tanggal "akhir".
+    db.exec(`BEGIN;
+      ALTER TABLE kategori ADD COLUMN pinjaman INTEGER;
+      ALTER TABLE kategori ADD COLUMN anggaran INTEGER;
+      CREATE TABLE cicilan (id INTEGER PRIMARY KEY, nama TEXT NOT NULL, jumlah INTEGER NOT NULL CHECK (jumlah > 0), tanggal INTEGER NOT NULL, mulai TEXT NOT NULL, akhir TEXT) STRICT;
+      PRAGMA user_version = 5; COMMIT`);
+  }
   return db;
 }
+
+/** Uang pinjaman bukan penghasilan, dan cicilannya bukan belanja, jadi keduanya dihitung terpisah. */
+export const PINJAMAN = "COALESCE(k.pinjaman, k.nama IN ('Pinjaman', 'Bayar pinjaman'))";
 
 export const daftarDompet = (db) => db.prepare(`
   SELECT d.*,
@@ -122,10 +134,50 @@ export const daftarDompet = (db) => db.prepare(`
   FROM dompet d ORDER BY d.id`).all()
   .map((d) => ({ ...d, saldo: d.saldo_awal + d.masuk - d.keluar + d.transfer_masuk - d.transfer_keluar }));
 
-export const daftarKategori = (db) => db.prepare('SELECT * FROM kategori ORDER BY tipe, id').all();
+/**
+ * sampai = tanggal terakhir yang tercakup e-statement dompet itu.
+ * tertinggal = ada transfer sesudahnya yang hanya terlihat dari akun lain, jadi saldonya belum lengkap.
+ */
+export const kelengkapan = (db) => new Map(db.prepare(`
+  WITH s AS (SELECT d.id, d.jenis, (SELECT MAX(COALESCE(i.cakup, i.akhir)) FROM impor i WHERE i.dompet_id = d.id) AS sampai FROM dompet d)
+  SELECT s.id, s.sampai, s.jenis <> 'Tunai' AND EXISTS (
+    SELECT 1 FROM transaksi t WHERE s.id IN (t.dompet_id, t.ke_dompet_id) AND t.tanggal > COALESCE(s.sampai, '')
+      AND EXISTS (SELECT 1 FROM mutasi m WHERE m.transaksi_id = t.id)
+      AND NOT EXISTS (SELECT 1 FROM mutasi m WHERE m.transaksi_id = t.id AND m.dompet_id = s.id)) AS tertinggal
+  FROM s`).all().map(({ id, sampai, tertinggal }) => [id, { sampai, tertinggal: !!tertinggal }]));
+
+export const daftarKategori = (db) => db.prepare(`SELECT k.*, ${PINJAMAN} AS pinjaman FROM kategori k ORDER BY k.tipe, k.id`).all();
+
+const jatuhTempo = (bulan, tanggal) => {
+  const [t, b] = bulan.split('-').map(Number);
+  return `${bulan}-${String(Math.min(tanggal, new Date(Date.UTC(t, b, 0)).getUTCDate())).padStart(2, '0')}`;
+};
+const bulanDepan = (bulan) => {
+  const [t, b] = bulan.split('-').map(Number);
+  return new Date(Date.UTC(t, b, 1)).toISOString().slice(0, 7);
+};
+
+/** jatuh = jatuh tempo terdekat yang pembayarannya belum tercatat; null bila sudah selesai. */
+export function daftarCicilan(db) {
+  const bayar = db.prepare(`SELECT t.id, t.tanggal, t.jumlah, lower(t.catatan) AS catatan FROM transaksi t JOIN kategori k ON k.id = t.kategori_id
+    WHERE t.tipe = 'keluar' AND ${PINJAMAN} = 1 ORDER BY t.tanggal, t.id`).all();
+  const terpakai = new Set();
+  return db.prepare('SELECT * FROM cicilan ORDER BY id').all().map((c) => {
+    for (let bulan = c.mulai; ; bulan = bulanDepan(bulan)) {
+      const jatuh = jatuhTempo(bulan, c.tanggal);
+      if (c.akhir && jatuh > c.akhir) return { ...c, jatuh: null };
+      // Dibayar = ada cicilan berjumlah sama atau menyebut namanya, dari 10 hari sebelum sampai 20 hari sesudah jatuh temponya.
+      const telat = (x) => (Date.parse(x.tanggal) - Date.parse(jatuh)) / 864e5;
+      const t = bayar.find((x) => !terpakai.has(x.id) && telat(x) >= -10 && telat(x) <= 20
+        && (x.jumlah === c.jumlah || x.catatan.includes(c.nama.toLowerCase())));
+      if (!t) return { ...c, jatuh, berikut: bulanDepan(bulan) };
+      terpakai.add(t.id);
+    }
+  });
+}
 
 export const daftarTransaksi = (db, { bulan, naik = false } = {}) => db.prepare(`
-  SELECT t.*, k.nama AS kategori, k.warna, k.ikon, d.nama AS dompet, kd.nama AS ke_dompet
+  SELECT t.*, k.nama AS kategori, k.warna, k.ikon, ${PINJAMAN} AS pinjaman, d.nama AS dompet, kd.nama AS ke_dompet
   FROM transaksi t
   JOIN dompet d ON d.id = t.dompet_id
   LEFT JOIN dompet kd ON kd.id = t.ke_dompet_id

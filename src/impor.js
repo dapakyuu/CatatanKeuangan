@@ -1,7 +1,8 @@
 // Mengubah mutasi e-statement menjadi transaksi.
 // Aturan utama: uang yang berpindah antar akun sendiri dicatat sebagai transfer, bukan pemasukan atau pengeluaran.
 import { PENYEDIA } from './estatement.js';
-import { daftarDompet } from './db.js';
+import { buatBatal } from './batal.js';
+import { daftarDompet, daftarKategori } from './db.js';
 
 const WARNA = ['biru', 'oranye', 'aqua', 'kuning', 'magenta', 'hijau', 'ungu', 'merah'];
 const BIAYA_MAKS = 10000;
@@ -88,6 +89,7 @@ export function buatImpor(db) {
   const satu = (sql, ...p) => db.prepare(sql).get(...p);
   const semua = (sql, ...p) => db.prepare(sql).all(...p);
   const jalan = (sql, ...p) => db.prepare(sql).run(...p);
+  const batal = buatBatal(db);
 
   const setelan = (kunci) => satu('SELECT nilai FROM setelan WHERE kunci = ?', kunci)?.nilai ?? '';
   const simpanSetelan = (kunci, nilai) => jalan('INSERT INTO setelan VALUES (?,?) ON CONFLICT (kunci) DO UPDATE SET nilai = excluded.nilai', kunci, nilai);
@@ -509,7 +511,7 @@ export function buatImpor(db) {
       serupa,
       diubah,
       dompet: dompet.map((d) => ({ id: d.id, nama: d.nama, warna: d.warna, jenis: d.jenis, saldo: d.saldo, penyedia: penyediaDompet(d.nama)?.id ?? null, baru: !dompetLama.has(d.id), disesuaikan: disesuaikan.includes(d.id) })),
-      kategori: semua('SELECT * FROM kategori ORDER BY tipe, id'),
+      kategori: daftarKategori(db),
       baris: baru.sort((x, y) => { const [a, b] = [x, y].map((m) => m.kunci.split(':').map(Number)); return a[0] - b[0] || a[1] - b[1]; }).map((m) => {
         const t = m.transaksi_id && rinci.get(m.transaksi_id);
         const x = tanda.get(m.id) ?? {};
@@ -547,7 +549,9 @@ export function buatImpor(db) {
     simpanSetelan,
     /** Dijalankan sungguhan lalu dibatalkan, jadi pratinjau selalu sama dengan hasil simpan. */
     pratinjau: (berkas, pilihan) => dalamTransaksi(() => terapkan(berkas, pilihan), false),
-    simpan: (berkas, pilihan) => dalamTransaksi(() => terapkan(berkas, pilihan), true),
+    simpan: (berkas, pilihan) => dalamTransaksi(() => batal.catat(() => terapkan(berkas, pilihan)), true),
+    terakhir: batal.terakhir,
+    batalkan: (waktu) => dalamTransaksi(() => batal.batalkan(waktu), true),
     /** Penyedia yang belum punya dompet, supaya bisa dipilih sebagai lawan. */
     tanpaDompet: () => PENYEDIA.filter((p) => !dompetPenyedia(p.id).length).map(({ id, nama }) => ({ id, nama })),
     menunggu: () => semua(`SELECT m.id, m.tanggal, m.arah, m.jumlah, m.ket, m.dompet_id, d.nama AS dompet

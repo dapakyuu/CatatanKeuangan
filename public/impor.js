@@ -1,5 +1,5 @@
 // Halaman Impor: pilih e-statement, periksa hasilnya, simpan.
-export function buatHalamanImpor({ api, S, $, $$, esc, ikon, ubin, rp, tanggal, kabar, percikan, muat, bergerak, animasikan }) {
+export function buatHalamanImpor({ api, S, $, $$, esc, ikon, ubin, rp, tanggal, kabar, percikan, muat, bergerak, bukaLembar, animasikan }) {
   const I = { berkas: [], pilihan: {}, hasil: null, galat: '', proses: false, info: null };
   let urutan = 0;
   const wadah = () => (S.halaman === 'impor' ? $('#isi') : null);
@@ -192,24 +192,30 @@ export function buatHalamanImpor({ api, S, $, $$, esc, ikon, ubin, rp, tanggal, 
     const cek = grup.filter(([m]) => m.ragu || m.jenis === 'menunggu');
     const ambil = (j) => grup.filter(([m]) => m.jenis === j && !m.ragu);
     const total = (l) => l.reduce((n, [m]) => n + m.jumlah, 0);
-    const [masuk, keluar, pindah, abai] = ['masuk', 'keluar', 'transfer', 'abaikan'].map(ambil);
+    const pinjaman = ([m]) => !!h.kategori.find((k) => k.id === m.kategori_id)?.pinjaman;
+    const biasa = (j) => ambil(j).filter((g) => !pinjaman(g));
+    const [masuk, keluar, pindah, abai] = [biasa('masuk'), biasa('keluar'), ambil('transfer'), ambil('abaikan')];
+    const utang = grup.filter((g) => pinjaman(g) && !g[0].ragu);
     const buka = (j, bawaan) => terbuka[j] ?? bawaan;
     const dobel = h.dobel.reduce((a, b) => a + b, 0);
     const serupa = h.serupa.reduce((a, b) => a + b, 0);
     const baru = h.dompet.filter((d) => d.baru).map((d) => d.nama);
     const saldo = h.dompet.filter((d) => d.disesuaikan).map((d) => `${d.nama} ${rp(d.saldo)}`);
-    const totalJenis = (j) => total(grup.filter(([m]) => m.jenis === j));
+    const totalJenis = (j) => total(grup.filter((g) => g[0].jenis === j && !pinjaman(g)));
+    const totalUtang = total(grup.filter(pinjaman));
     return `<section class="hasil">
       <div class="sorot hasil-angka">
         <div><small>Pemasukan</small><span class="uang">${rp(totalJenis('masuk'))}</span></div>
         <div><small>Pengeluaran</small><span class="uang">${rp(totalJenis('keluar'))}</span></div>
         <div><small>Pindah dana, tidak dihitung</small><span class="uang">${rp(totalJenis('transfer'))}</span></div>
+        ${totalUtang ? `<div><small>Pinjaman dan cicilan, dihitung terpisah</small><span class="uang">${rp(totalUtang)}</span></div>` : ''}
       </div>
       ${[dobel && `${dobel} mutasi sudah pernah diimpor dan dilewati.`, serupa && `${serupa} mutasi tertulis di dua e-statement (GoPay dan Jago) dan dihitung sekali.`, h.diubah.length && `${h.diubah.map((m) => `${rp(m.jumlah)} di ${nama(m.dompet_id)} (${tgl(m.tanggal)})`).join(', ')} ternyata tidak ada di e-statement akun lawannya, jadi tidak lagi dianggap pindah dana.`, baru.length && `Dompet baru: ${baru.join(', ')}.`, saldo.length && `Saldo disamakan dengan e-statement: ${saldo.join(', ')}.`].filter(Boolean).map((t) => `<p class="sub">${esc(t)}</p>`).join('')}
       ${bagian('Perlu dicek', 'Yang dibiarkan menunggu tidak dihitung sebagai pemasukan, dan dipasangkan otomatis saat e-statement akun lawannya diimpor.', cek, null, buka('Perlu dicek', true))}
       ${bagian('Pemasukan', 'Bila ada yang sebenarnya dari akun Anda sendiri, ganti ke Pindah dana.', masuk, total(masuk), buka('Pemasukan', true))}
       ${bagian('Pindah dana', '', pindah, total(pindah), buka('Pindah dana', false))}
       ${bagian('Pengeluaran', '', keluar, total(keluar), buka('Pengeluaran', false))}
+      ${bagian('Pinjaman dan cicilan', '', utang, null, buka('Pinjaman dan cicilan', false))}
       ${bagian('Tidak dicatat', '', abai, null, buka('Tidak dicatat', false))}
       ${h.baris.length ? `<div class="impor-kaki"><button class="tombol utama" data-simpan-impor>${ikon('check')}Simpan ${h.baris.length} mutasi</button></div>` : '<p>Tidak ada mutasi baru di berkas ini.</p>'}
     </section>`;
@@ -246,7 +252,7 @@ export function buatHalamanImpor({ api, S, $, $$, esc, ikon, ubin, rp, tanggal, 
       ${hasilHtml(terbuka)}
       ${tunggu.length ? `<section><div class="bagian-kepala"><h2>Menunggu akun lawannya</h2></div><p class="sub">Pindah dana ini belum dihitung. Impor e-statement akun lawannya, atau tentukan sendiri.</p>
         <ul>${tunggu.map((m) => `<li class="mutasi">${ubin('kuning', 'arrow-left-right')}<span class="mutasi-isi"><b>${m.arah === 'keluar' ? 'Keluar dari' : 'Masuk ke'} ${esc(m.dompet)}</b><span class="sub" title="${esc(m.ket)}">${tgl(m.tanggal)}, ${esc(m.ket)}</span></span><span class="uang">${rp(m.jumlah)}</span>${pilihanJenis(m, S.kategori, S.dompet, '', `data-tunggu="${m.id}"`)}</li>`).join('')}</ul></section>` : ''}
-      ${info?.riwayat.length ? `<section><div class="bagian-kepala"><h2>Sudah diimpor</h2></div><ul class="riwayat">${info.riwayat.map((r) => `<li><b>${esc(r.dompet)}</b><span>${tgl(r.awal)} sampai ${tanggal(r.akhir, { day: 'numeric', month: 'short', year: 'numeric' })}</span><span class="sub">${r.banyak} mutasi</span></li>`).join('')}</ul></section>` : ''}
+      ${info?.riwayat.length ? `<section><div class="bagian-kepala"><h2>Sudah diimpor</h2>${info.terakhir ? '<button class="tombol" data-batal-impor>Batalkan impor terakhir</button>' : ''}</div><ul class="riwayat">${info.riwayat.map((r) => `<li><b>${esc(r.dompet)}</b><span>${tgl(r.awal)} sampai ${tanggal(r.akhir, { day: 'numeric', month: 'short', year: 'numeric' })}</span><span class="sub">${r.banyak} mutasi</span></li>`).join('')}</ul></section>` : ''}
     </div>`;
     if (fokus) $(`[${fokus.name}="${CSS.escape(fokus.value)}"]`, el)?.focus();
     if (I.hasil && !I.pernah) animasikan($('.hasil', el));
@@ -291,9 +297,27 @@ export function buatHalamanImpor({ api, S, $, $$, esc, ikon, ubin, rp, tanggal, 
         muatInfo();
       };
     });
+    const batal = $('[data-batal-impor]', el);
+    if (batal) {
+      batal.onclick = () => {
+        const t = I.info.terakhir;
+        bukaLembar({
+          judul: 'Batalkan impor terakhir?', tombol: 'Batalkan impor',
+          isi: `<div><b>${new Date(t.waktu).toLocaleString('id-ID', { dateStyle: 'long', timeStyle: 'short' })}, ${t.banyak} mutasi</b><p class="sub">${t.berkas.map(esc).join(', ')}</p></div>
+            <p>Transaksi dari impor ini dihapus, termasuk yang sudah Anda ubah kategorinya, dan saldonya kembali seperti sebelumnya. Catatan lain tetap ada.</p>`,
+          async simpan() {
+            await api('POST', 'impor/batal', { waktu: t.waktu });
+            I.info = null;
+            kabar('Impor dibatalkan');
+          },
+        });
+      };
+    }
     const s = $('[data-simpan-impor]', el);
     if (s) s.onclick = simpan;
   }
 
-  return () => { gambar(); if (!I.info || usang() || I.versi !== S.versi) muatInfo(); };
+  const tampil = () => { gambar(); if (!I.info || usang() || I.versi !== S.versi) muatInfo(); };
+  tampil.lupakan = () => { I.info = null; };
+  return tampil;
 }
