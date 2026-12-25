@@ -12,7 +12,7 @@ Butuh Node.js 22.13 atau lebih baru. Dari terminal: `npm install`, lalu `npm sta
 
 | File | Isi |
 |---|---|
-| `data/keuangan.db` | Database SQLite, sumber data utama |
+| `data/keuangan.db` | Database SQLite. Sumber data utama, atau salinan kerja bila memakai Neon |
 | `data/Catatan Keuangan.xlsx` | Salinan Excel, diperbarui otomatis setiap ada perubahan |
 | `data/cadangan/` | Salinan database sebelum setiap impor, sepuluh yang terakhir |
 
@@ -30,7 +30,7 @@ Halaman Impor membaca PDF, CSV, atau XLSX dari BCA, Mandiri, Jago, SeaBank, GoPa
 - Kata sandi PDF cukup diisi sekali. Kata sandi itu disimpan tanpa enkripsi di `data/keuangan.db` dan ikut ke `cadangan`.
 - Kantong "GoPay Tabungan" di Jago masuk ke dompet GoPay, jadi transaksi yang tertulis di e-statement GoPay dan Jago dihitung sekali.
 - Berkas yang sama boleh diimpor ulang; mutasi yang sudah ada dilewati.
-- Untuk membatalkan impor terakhir: tutup aplikasi, hapus `keuangan.db-wal` dan `keuangan.db-shm`, lalu ganti `keuangan.db` dengan salinan terbaru dari `cadangan`.
+- Untuk membatalkan impor terakhir (tanpa Neon): tutup aplikasi, hapus `keuangan.db-wal` dan `keuangan.db-shm`, lalu ganti `keuangan.db` dengan salinan terbaru dari `cadangan`.
 
 ## Environment variable
 
@@ -38,6 +38,7 @@ Halaman Impor membaca PDF, CSV, atau XLSX dari BCA, Mandiri, Jago, SeaBank, GoPa
 |---|---|
 | `PORT`, `DATA_DIR` | Port dan folder data |
 | `HOST`, `DOMAIN`, `SANDI_MASUK` | Versi web: alamat yang didengar, domainnya, dan kata sandi masuk |
+| `DATABASE_URL` | Opsional: database Neon yang dipakai bersama oleh komputer dan VPS. Di komputer ditulis di `.env` |
 | `CADANGAN_REPO`, `CADANGAN_TOKEN` | Repo GitHub privat tempat database dan Excel disalin setiap ada perubahan |
 
 ## Pengembangan

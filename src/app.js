@@ -4,6 +4,7 @@ import express from 'express';
 import { daftarDompet, daftarKategori, daftarTransaksi } from './db.js';
 import { bacaStatement, GagalBaca, PENYEDIA } from './estatement.js';
 import { buatImpor } from './impor.js';
+import { GagalNeon } from './neon.js';
 
 const WARNA = ['biru', 'oranye', 'aqua', 'kuning', 'magenta', 'hijau', 'ungu', 'merah'];
 const BATAS = 1e13;
@@ -14,7 +15,7 @@ class Salah extends Error {
 const pastikan = (syarat, pesan, kode) => { if (!syarat) throw new Salah(pesan, kode); };
 const teks = (v, maks) => (typeof v === 'string' ? v.trim().slice(0, maks) : '');
 
-export function buatApp({ db, excel, bukaPath, folderPublik, cadangkan = () => {}, web = null, cadangan = null }) {
+export function buatApp({ db, excel, bukaPath, folderPublik, cadangkan = () => {}, web = null, cadangan = null, neon = null }) {
   const app = express();
   app.disable('x-powered-by');
   // Di VPS ada satu perantara (Traefik) yang meneruskan alamat asli pengunjung.
@@ -40,6 +41,20 @@ export function buatApp({ db, excel, bukaPath, folderPublik, cadangkan = () => {
   app.use(express.static(folderPublik));
   app.use(express.json({ limit: '15mb' }));
 
+  // Status Excel dan pembacaan berkas tidak memakai data bersama.
+  if (neon) app.use('/api', (req, res, next) => {
+    if (/^\/(excel|impor\/(baca|kemajuan))(\/|$)/.test(req.path) && !(req.method === 'GET' && neon.status().pesan)) return next();
+    if (req.method === 'GET') return neon.baca(() => { res.set('X-Versi', neon.versi()); next(); }).catch(next);
+    // Catatan baru dan pratinjau tidak menimpa apa pun, jadi boleh dari halaman yang belum menampilkan data terbaru.
+    const baru = req.method === 'POST' && /^\/(transaksi|dompet|kategori|impor\/pratinjau)$/.test(req.path);
+    // Jawaban ditahan sampai perubahannya diterima Neon.
+    const kirim = res.json.bind(res);
+    neon.ubah(() => new Promise((selesai) => {
+      res.json = (isi) => { selesai(isi); return res; };
+      next();
+    }), baru ? undefined : req.get('X-Versi') ?? '').then((isi) => { if (!baru) res.set('X-Versi', neon.versi()); kirim(isi); }, (e) => { res.json = kirim; next(e); });
+  });
+
   const ada = (tabel, id) => db.prepare(`SELECT * FROM ${tabel} WHERE id = ?`).get(id);
   const idDari = (req, tabel) => {
     const id = Number(req.params.id);
@@ -47,7 +62,7 @@ export function buatApp({ db, excel, bukaPath, folderPublik, cadangkan = () => {
     return id;
   };
 
-  const statusExcel = () => ({ ...excel.status, web: !!web, cadangan: cadangan?.status() ?? null });
+  const statusExcel = () => ({ ...excel.status, web: !!web, cadangan: cadangan?.status() ?? null, neon: neon?.status() ?? null });
   app.get('/api/awal', (req, res) => {
     res.json({ dompet: daftarDompet(db), kategori: daftarKategori(db), excel: statusExcel() });
   });
@@ -244,6 +259,7 @@ export function buatApp({ db, excel, bukaPath, folderPublik, cadangkan = () => {
   app.use((e, req, res, next) => {
     if (e.pilihan) return res.status(400).json({ pesan: e.message });
     if (e instanceof Salah) return res.status(e.kode).json({ pesan: e.message });
+    if (e instanceof GagalNeon) return res.status(e.kode).json({ pesan: e.message, basi: e.kode === 409 });
     if (/UNIQUE constraint/.test(e.message)) return res.status(409).json({ pesan: 'Nama itu sudah dipakai. Pilih nama lain.' });
     if (/FOREIGN KEY constraint/.test(e.message)) {
       return res.status(409).json({ pesan: 'Masih dipakai oleh transaksi. Pindahkan atau hapus transaksinya dulu.' });

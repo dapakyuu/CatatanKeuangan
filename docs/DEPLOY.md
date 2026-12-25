@@ -47,7 +47,30 @@ Repo `CatatanKeuangan` → **Settings → Secrets and variables → Actions**.
 
 Tab **Actions** → **Build & Deploy ke VPS** → **Run workflow**. Berikutnya cukup `git push`. Selama ada yang belum diisi, deploy dilewati dan namanya tertulis di peringatan.
 
+## 6. Neon: satu database untuk komputer dan VPS
+
+Opsional. Tanpa langkah ini, data komputer dan VPS terpisah.
+
+1. Daftar di https://console.neon.tech, buat project `catatan-keuangan` dengan region **Singapore**.
+2. Klik **Connect**, lalu salin connection string yang berawalan `postgresql://`. Isinya kata sandi, jadi jangan ditaruh di repo.
+3. Repo `CatatanKeuangan` → **Settings → Secrets and variables → Actions → Secrets**: tambahkan `DATABASE_URL` berisi connection string itu, lalu jalankan workflow. VPS mengisi Neon dengan datanya. Halaman Excel di web menampilkan "Tersambung Ke Neon".
+4. **Sesudah itu**, di komputer buat berkas `.env` di sebelah `server.js` berisi satu baris, lalu buka ulang `Jalankan.bat`:
+
+   ```
+   DATABASE_URL="postgresql://..."
+   ```
+
+Saat pertama tersambung, data komputer diganti dengan isi Neon. Yang lama disimpan di `data/cadangan/` dengan nama berawalan `sebelum neon`.
+
+- Perubahan dari perangkat lain terlihat setelah halaman dimuat ulang atau dibuka kembali.
+- Tanpa internet, data terakhir tetap bisa dilihat tetapi tidak bisa diubah.
+- Kata sandi PDF tidak dikirim ke Neon, jadi diisi sekali di setiap perangkat.
+- Cadangan ke repo privat tetap berjalan dari VPS.
+
 ## Bila VPS habis
+
+Dengan Neon, aplikasi di komputer tetap memakai data terbaru dan tidak perlu dipulihkan. Tanpa Neon:
+
 
 Data terakhir ada di repo `CatatanKeuangan-Data`, dan versi lamanya ada di riwayat commit.
 

@@ -5,9 +5,11 @@ import { bukaDb } from './src/db.js';
 import { buatSinkronExcel } from './src/excel.js';
 import { buatApp } from './src/app.js';
 import { buatGerbang } from './src/gerbang.js';
+import { buatKolam, buatNeon } from './src/neon.js';
 import { buatCadangan, pakaiEkspor, pulihkan } from './src/cadangan.js';
 
 const akar = import.meta.dirname;
+if (fs.existsSync(path.join(akar, '.env'))) process.loadEnvFile(path.join(akar, '.env'));
 const DATA = path.resolve(process.env.DATA_DIR ?? path.join(akar, 'data'));
 const PORT = Number(process.env.PORT ?? 4777);
 const FILE_EXCEL = path.join(DATA, 'Catatan Keuangan.xlsx');
@@ -33,16 +35,27 @@ if (TUJUAN) {
 }
 const db = bukaDb(FILE_DB);
 const excel = buatSinkronExcel(db, FILE_EXCEL);
+// Tanpa DATABASE_URL, data hanya ada di database SQLite ini.
+const neon = process.env.DATABASE_URL ? buatNeon(db, buatKolam(process.env.DATABASE_URL), {
+  bolehIsi: !!SANDI, // data VPS yang dipakai untuk mengisi Neon pertama kali
+  sebelumGanti: () => cadangkan('sebelum neon'),
+  berubah: () => excel.minta(),
+}) : null;
+if (neon) {
+  await neon.segarkan().then(() => console.log('Tersambung ke Neon.'), (e) => console.error(e.message));
+  // Cadangan GitHub ikut memuat catatan dari komputer walau web ini tidak dibuka.
+  if (TUJUAN) setInterval(() => neon.segarkan().catch(() => {}), 3600000).unref();
+}
 const cadangan = TUJUAN ? buatCadangan(db, excel, TUJUAN) : null;
-/** Salinan database sebelum setiap impor, untuk kembali bila hasilnya tidak sesuai. Disimpan sepuluh yang terakhir. */
-function cadangkan() {
+/** Salinan database sebelum setiap impor, atau sebelum diganti isi Neon, untuk kembali bila hasilnya tidak sesuai. Disimpan sepuluh yang terakhir. */
+function cadangkan(awalan = 'sebelum impor') {
   const folder = path.join(DATA, 'cadangan');
   fs.mkdirSync(folder, { recursive: true });
   const w = new Date();
   const dua = (n) => String(n).padStart(2, '0');
-  const nama = `sebelum impor ${w.getFullYear()}-${dua(w.getMonth() + 1)}-${dua(w.getDate())} ${dua(w.getHours())}.${dua(w.getMinutes())}.${dua(w.getSeconds())}.${String(w.getMilliseconds()).padStart(3, '0')}.db`;
+  const nama = `${awalan} ${w.getFullYear()}-${dua(w.getMonth() + 1)}-${dua(w.getDate())} ${dua(w.getHours())}.${dua(w.getMinutes())}.${dua(w.getSeconds())}.${String(w.getMilliseconds()).padStart(3, '0')}.db`;
   db.prepare('VACUUM INTO ?').run(path.join(folder, nama));
-  const lama = fs.readdirSync(folder).filter((f) => /^sebelum impor \d{4}-\d{2}-\d{2} [\d.]+\.db$/.test(f)).sort().slice(0, -10);
+  const lama = fs.readdirSync(folder).filter((f) => f.startsWith(`${awalan} `) && /^ \d{4}-\d{2}-\d{2} [\d.]+\.db$/.test(f.slice(awalan.length))).sort().slice(0, -10);
   for (const f of lama) fs.rmSync(path.join(folder, f));
 }
 const app = buatApp({
@@ -53,6 +66,7 @@ const app = buatApp({
   cadangkan,
   web: SANDI ? { gerbang: buatGerbang(SANDI), domain: process.env.DOMAIN } : null,
   cadangan,
+  neon,
 });
 
 const server = app.listen(PORT, HOST, (galat) => {

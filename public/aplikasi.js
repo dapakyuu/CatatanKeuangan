@@ -44,13 +44,18 @@ const S = {
 async function api(metode, url, badan) {
   let r;
   try {
-    r = await fetch(`/api/${url}`, { method: metode, headers: { 'content-type': 'application/json' }, body: badan && JSON.stringify(badan) });
+    r = await fetch(`/api/${url}`, { method: metode, headers: { 'content-type': 'application/json', ...(S.versi !== undefined && { 'x-versi': S.versi }) }, body: badan && JSON.stringify(badan) });
   } catch {
     throw new Error(S.excel.web ? 'Server tidak bisa dihubungi. Periksa koneksi internet, lalu coba lagi.' : 'Aplikasi tidak berjalan. Buka lagi lewat Jalankan.bat, lalu coba lagi.');
   }
   if (r.status === 401) location.replace('/masuk.html');
   const data = await r.json();
+  // Perangkat lain mengubah datanya: tampilkan yang terbaru dulu, supaya catatan yang salah tidak tertimpa.
+  if (data.basi) { lembar.close(); kabar(data.pesan); muat(); }
   if (!r.ok) throw new Error(data.pesan);
+  const versi = r.headers.get('x-versi');
+  if (versi !== null && metode !== 'GET') S.versi = versi;
+  if (url === 'awal' || url.startsWith('transaksi?')) Object.defineProperty(data, 'versi', { value: versi ?? undefined });
   return data;
 }
 
@@ -71,7 +76,8 @@ async function muat() {
   try {
     const [awal, bulanan] = await Promise.all([api('GET', 'awal'), api('GET', `transaksi?bulan=${S.bulan}`), jedaPembuka]);
     if (urutan !== urutanMuat) return; // bulan sudah berganti lagi
-    Object.assign(S, awal, bulanan);
+    // Bila datanya berganti di antara dua permintaan, pakai yang lama supaya penyimpanan berikutnya memuat ulang.
+    Object.assign(S, awal, bulanan, { versi: awal.versi === bulanan.versi ? awal.versi : '' });
     tampilkan();
     pantauExcel();
   } catch (e) { kabar(e.message); }
@@ -438,6 +444,7 @@ function tampilExcel(el) {
   el.innerHTML = `<div class="excel">
     <div class="excel-status">${ubin(['terkunci', 'gagal'].includes(x.keadaan) ? 'kuning' : 'hijau', STATUS[x.keadaan][0])}<div><h2>${STATUS[x.keadaan][2]}</h2><p class="sub">${esc(ket)}</p></div></div>
     ${x.cadangan ? `<div class="excel-status">${ubin(x.cadangan.keadaan === 'gagal' ? 'kuning' : 'hijau', { aman: 'check', menunggu: 'download', gagal: 'triangle-alert' }[x.cadangan.keadaan])}<div><h2>${{ aman: 'Cadangan GitHub sudah terbaru', menunggu: 'Mencadangkan ke GitHub', gagal: 'Cadangan GitHub gagal' }[x.cadangan.keadaan]}</h2><p class="sub">${esc({ aman: 'Database dan Excel tersimpan di repo privat Anda.', menunggu: 'Selesai dalam beberapa detik.', gagal: `Dicoba lagi otomatis. Penyebab: ${x.cadangan.pesan}` }[x.cadangan.keadaan])}</p></div></div>` : ''}
+    ${x.neon ? `<div class="excel-status">${ubin(x.neon.pesan ? 'kuning' : 'hijau', x.neon.pesan ? 'triangle-alert' : 'check')}<div><h2>${x.neon.pesan ? 'Neon tidak tersambung' : 'Tersambung ke Neon'}</h2><p class="sub">${esc(x.neon.pesan ? `Data terakhir tetap bisa dilihat, tetapi belum bisa diubah. Penyebab: ${x.neon.pesan}` : 'Komputer dan web memakai data yang sama.')}</p></div></div>` : ''}
     ${x.web ? `<div class="deret"><a class="tombol utama" href="/api/excel/unduh">${ikon('download')}Unduh Excel</a></div>` : `<code>${esc(x.file)}</code>
     <div class="deret"><button class="tombol utama" data-excel="file">${ikon('file-spreadsheet')}Buka di Excel</button><button class="tombol" data-excel="folder">${ikon('folder-open')}Buka folder</button></div>`}
     <div><h2>Isi file</h2><br><ul>
@@ -450,17 +457,19 @@ function tampilExcel(el) {
 }
 
 function tampilStatusExcel() {
-  const [i, singkat] = S.excel.cadangan?.keadaan === 'gagal' ? ['triangle-alert', 'Cadangan gagal'] : STATUS[S.excel.keadaan];
+  const [i, singkat] = S.excel.neon?.pesan ? ['triangle-alert', 'Neon tidak tersambung'] : S.excel.cadangan?.keadaan === 'gagal' ? ['triangle-alert', 'Cadangan gagal'] : STATUS[S.excel.keadaan];
   $('#bilah-excel').innerHTML = `${ikon(i)}${singkat}`;
 }
 
 let timerExcel;
 function pantauExcel() {
   clearTimeout(timerExcel);
-  if (S.excel.keadaan === 'terbaru' && (S.excel.cadangan?.keadaan ?? 'aman') === 'aman') return;
+  if (!S.excel.neon?.pesan && S.excel.keadaan === 'terbaru' && (S.excel.cadangan?.keadaan ?? 'aman') === 'aman') return;
   timerExcel = setTimeout(async () => {
     try {
+      const putus = S.excel.neon?.pesan;
       S.excel = await api('GET', 'excel');
+      if (putus && !S.excel.neon.pesan) return void muat();
       tampilStatusExcel();
       if (S.halaman === 'excel') tampilExcel($('#isi'));
     } catch { /* server mati: permintaan berikutnya dari pengguna yang memberi tahu */ }
@@ -769,3 +778,5 @@ jam();
 setInterval(jam, 10000);
 new ResizeObserver(gambarGrafik).observe($('#isi'));
 muat();
+// Kembali ke halaman ini: tampilkan catatan yang masuk dari perangkat lain.
+document.addEventListener('visibilitychange', () => { if (!document.hidden && S.excel.neon && !lembar.open) muat(); });

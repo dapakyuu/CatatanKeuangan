@@ -101,5 +101,6 @@ jobs:
           environment-variables: |
             DEPLOY_COMMIT=${{ github.sha }}
             SANDI_MASUK=${{ secrets.SANDI_MASUK }}
+            DATABASE_URL=${{ secrets.DATABASE_URL }}
             CADANGAN_REPO=${{ vars.CADANGAN_REPO }}
             CADANGAN_TOKEN=${{ secrets.CADANGAN_TOKEN }}

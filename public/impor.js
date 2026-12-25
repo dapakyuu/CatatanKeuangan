@@ -35,6 +35,7 @@ export function buatHalamanImpor({ api, S, $, $$, esc, ikon, ubin, rp, tanggal, 
   const usang = () => !!I.info && I.info.usang !== false;
 
   async function muatInfo() {
+    I.versi = S.versi;
     try {
       I.info = await api('GET', 'impor');
       if (I.galat === USANG) I.galat = '';
@@ -294,5 +295,5 @@ export function buatHalamanImpor({ api, S, $, $$, esc, ikon, ubin, rp, tanggal, 
     if (s) s.onclick = simpan;
   }
 
-  return () => { gambar(); if (!I.info || usang()) muatInfo(); };
+  return () => { gambar(); if (!I.info || usang() || I.versi !== S.versi) muatInfo(); };
 }
